@@ -98,7 +98,7 @@ jobs:
 
       # ── Build & push: API ─────────────────────────────────────────────────────
       - name: Build & push quant-os-api
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
@@ -109,7 +109,7 @@ jobs:
 
       # ── Build & push: Web ─────────────────────────────────────────────────────
       - name: Build & push quant-os-web
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/web/Dockerfile
@@ -120,7 +120,7 @@ jobs:
 
       # ── Build & push: Quant ───────────────────────────────────────────────────
       - name: Build & push quant-os-quant
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: apps/quant
           file: apps/quant/Dockerfile
