@@ -1,0 +1,60 @@
+{
+  "version": "1.0",
+  "description": "EMA Trend Pullback — Simple trend following",
+  "timeframes": {
+    "htf": "4h",
+    "mtf": "1h",
+    "ltf": "1h",
+    "signal_tf": "1h"
+  },
+  "entry": {
+    "direction": "both",
+    "entry_type": "limit_at_close",
+    "htf_bias_required": "any"
+  },
+  "sl": {
+    "method": "atr_multiple",
+    "atr_multiple": 1.5,
+    "atr_period": 14,
+    "min_sl_atr_multiple": 0.5,
+    "max_sl_atr_multiple": 5.0
+  },
+  "tp": {
+    "rr_target": 2.5,
+    "use_structure": false
+  },
+  "htf_conditions": [
+    {
+      "type": "ema",
+      "period": 200,
+      "relation": "price_above",
+      "timeframe": "4h"
+    },
+    {
+      "type": "ema",
+      "period": 50,
+      "relation": "ema_rising",
+      "timeframe": "4h"
+    }
+  ],
+  "mtf_conditions": [],
+  "ltf_conditions": [
+    {
+      "type": "ema",
+      "period": 21,
+      "relation": "price_above",
+      "timeframe": "1h"
+    },
+    {
+      "type": "candle_pattern",
+      "pattern": "engulfing_bull",
+      "timeframe": "1h"
+    }
+  ],
+  "session_filter": {
+    "type": "session",
+    "allowed": ["london", "new_york"]
+  },
+  "min_atr_filter": null,
+  "max_spread_pct": null
+}

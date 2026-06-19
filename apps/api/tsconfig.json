@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "../../",
+    "baseUrl": ".",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "@quant-os/shared-types": ["../../packages/shared-types/src"],
+      "@quant-os/shared-utils": ["../../packages/shared-utils/src"]
+    }
+  },
+  "include": ["src/**/*", "../../packages/shared-types/src/**/*", "../../packages/shared-utils/src/**/*"]
+}

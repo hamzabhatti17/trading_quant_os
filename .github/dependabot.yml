@@ -1,0 +1,62 @@
+version: 2
+
+updates:
+  # ── npm (monorepo root + all workspaces) ──────────────────────────────────
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 10
+    groups:
+      # Batch all non-breaking minor/patch updates into a single PR
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # ── pip (Python quant engine) ─────────────────────────────────────────────
+  - package-ecosystem: pip
+    directory: "/apps/quant"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+
+  # ── Docker base images ────────────────────────────────────────────────────
+  - package-ecosystem: docker
+    directory: "/apps/api"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "UTC"
+
+  - package-ecosystem: docker
+    directory: "/apps/web"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "UTC"
+
+  - package-ecosystem: docker
+    directory: "/apps/quant"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "UTC"
+
+  # ── GitHub Actions ────────────────────────────────────────────────────────
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: "UTC"

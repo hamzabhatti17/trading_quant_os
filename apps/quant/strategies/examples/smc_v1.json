@@ -1,0 +1,77 @@
+{
+  "version": "1.0",
+  "description": "Smart Money Concepts (SMC) v1 — Premium/Discount + Displacement BOS + Imbalance + Inducement confirmation",
+  "timeframes": {
+    "htf": "1d",
+    "mtf": "4h",
+    "ltf": "1h",
+    "signal_tf": "1h"
+  },
+  "entry": {
+    "direction": "both",
+    "entry_type": "limit_at_close",
+    "htf_bias_required": "any"
+  },
+  "sl": {
+    "method": "candle_high_low",
+    "buffer_pips": 2.0,
+    "min_sl_atr_multiple": 0.3,
+    "max_sl_atr_multiple": 3.0
+  },
+  "tp": {
+    "rr_target": 3.0,
+    "use_structure": false
+  },
+  "htf_conditions": [
+    {
+      "type": "premium_discount",
+      "zone": "any",
+      "lookback": 50,
+      "timeframe": "1d"
+    },
+    {
+      "type": "ema",
+      "period": 50,
+      "relation": "price_above",
+      "timeframe": "1d"
+    }
+  ],
+  "mtf_conditions": [
+    {
+      "type": "displacement_bos",
+      "pattern": "bos_bullish",
+      "lookback": 20,
+      "body_min_pct": 0.6,
+      "timeframe": "4h"
+    }
+  ],
+  "ltf_conditions": [
+    {
+      "type": "imbalance",
+      "direction": "long",
+      "min_size_pct": 0.001,
+      "min_size_atr_multiple": 0.0,
+      "timeframe": "1h"
+    },
+    {
+      "type": "inducement",
+      "side": "equal_lows",
+      "lookback": 20,
+      "tolerance_pct": 0.001,
+      "min_touches": 2,
+      "timeframe": "1h"
+    },
+    {
+      "type": "choch",
+      "pattern": "choch_bullish",
+      "lookback": 10,
+      "timeframe": "1h"
+    }
+  ],
+  "session_filter": {
+    "type": "session",
+    "allowed": ["london", "new_york", "overlap"]
+  },
+  "min_atr_filter": null,
+  "max_spread_pct": 0.001
+}

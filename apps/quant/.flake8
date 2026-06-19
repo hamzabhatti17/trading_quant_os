@@ -1,0 +1,21 @@
+[flake8]
+max-line-length = 100
+extend-ignore =
+    # E501: line too long — long strings in f-strings and log messages are acceptable
+    E501,
+    # W503: line break before binary operator — conflicts with Black formatter
+    W503,
+    # E203: whitespace before ':' — conflicts with Black formatter
+    E203
+exclude =
+    __pycache__,
+    .git,
+    .venv,
+    venv,
+    *.egg-info,
+    dist,
+    build
+per-file-ignores =
+    # Schemas and config files often require longer lines for Field descriptions
+    */schemas/*.py: E501
+    config.py: E501

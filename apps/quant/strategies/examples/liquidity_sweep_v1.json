@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "description": "ICT Liquidity Sweep + FVG Entry — Crypto/Forex",
+  "timeframes": {
+    "htf": "4h",
+    "mtf": "1h",
+    "ltf": "1h",
+    "signal_tf": "1h"
+  },
+  "entry": {
+    "direction": "both",
+    "entry_type": "limit_at_close",
+    "htf_bias_required": "any"
+  },
+  "sl": {
+    "method": "candle_high_low",
+    "buffer_pips": 2.0,
+    "min_sl_atr_multiple": 0.3,
+    "max_sl_atr_multiple": 3.0
+  },
+  "tp": {
+    "rr_target": 3.0,
+    "use_structure": false
+  },
+  "htf_conditions": [
+    {
+      "type": "ema",
+      "period": 50,
+      "relation": "price_above",
+      "timeframe": "4h"
+    }
+  ],
+  "mtf_conditions": [
+    {
+      "type": "structure",
+      "pattern": "bos_bullish",
+      "lookback": 10,
+      "timeframe": "1h"
+    }
+  ],
+  "ltf_conditions": [
+    {
+      "type": "liquidity_sweep",
+      "direction": "long",
+      "lookback": 20,
+      "wick_min_pct": 0.3,
+      "timeframe": "1h"
+    },
+    {
+      "type": "fvg",
+      "direction": "long",
+      "min_gap_atr_multiple": 0.3,
+      "timeframe": "1h"
+    }
+  ],
+  "session_filter": {
+    "type": "session",
+    "allowed": ["london", "new_york", "overlap"]
+  },
+  "min_atr_filter": null,
+  "max_spread_pct": 0.001
+}

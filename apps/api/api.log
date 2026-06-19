@@ -1,0 +1,576 @@
+
+> @quant-os/api@0.0.0 dev C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api
+> tsx watch src/server.ts
+
+[2026-06-07 15:43:16.449] [32mINFO[39m: [36mDatabase connected successfully[39m
+[2026-06-07 15:43:16.452] [32mINFO[39m: [36mChecking Redis connection...[39m
+    [35mredisUrl[39m: "rediss://default:gQAAAAAAAcqvAAIgcDFhNjUwOTMxOWE2YjQ0MjMyYWJmODcwYTc0NjM5OGEzMA@endless-dodo-117423.upstash.io:6379"
+[2026-06-07 15:43:24.432] [32mINFO[39m: [36mRedis connected successfully[39m
+[2026-06-07 15:43:24.490] [32mINFO[39m: [36mBullMQ Queues initialized and Bull Board registered at /admin/queues[39m
+[2026-06-07 15:43:30.891] [32mINFO[39m: [36mRedis Pub/Sub Socket Subscriber initialized and listening to topics[39m
+[2026-06-07 15:43:30.894] [32mINFO[39m: [36mInitializing BullMQ queue depth scraping for metrics[39m
+[2026-06-07 15:43:30.972] [32mINFO[39m: [36mServer listening at http://127.0.0.1:4000[39m
+[2026-06-07 15:43:30.973] [32mINFO[39m: [36mServer listening at http://192.168.100.81:4000[39m
+[2026-06-07 15:43:30.973] [32mINFO[39m: [36mServer listening at http://172.24.48.1:4000[39m
+[2026-06-07 15:43:30.973] [32mINFO[39m: [36mServer listening on port 4000[39m
+[2026-06-07 15:43:31.208] [32mINFO[39m: [36mStarting BullMQ background workers...[39m
+[2026-06-07 15:43:37.319] [32mINFO[39m: [36mExpiry-warning repeatable job scheduled (every 5 minutes)[39m
+[2026-06-07 15:43:37.319] [32mINFO[39m: [36mBullMQ workers successfully started[39m
+[2026-06-07 15:43:39.361] [32mINFO[39m: [36mSocket.io client connected[39m
+    [35mclientId[39m: "H3a3W1u7Ju4PixhxAAAB"
+    [35muserId[39m: "24e00114-1b6b-40cb-90ca-075d0ceb5236"
+[2026-06-07 15:43:43.166] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-1"
+    [35mreq[39m: {
+      "method": "OPTIONS",
+      "url": "/api/strategies",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 55496
+    }
+[2026-06-07 15:43:43.174] [32mINFO[39m: [36mRequest completed: OPTIONS /api/strategies - Status 204[39m
+    [35mreqId[39m: "req-1"
+    [35mmethod[39m: "OPTIONS"
+    [35murl[39m: "/api/strategies"
+    [35mstatusCode[39m: 204
+    [35mresponseTime[39m: 0
+    [35mrequestId[39m: "req-1"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+[2026-06-07 15:43:43.174] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-1"
+    [35mres[39m: {
+      "statusCode": 204
+    }
+    [35mresponseTime[39m: 6.048499941825867
+[2026-06-07 15:43:43.489] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-2"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/api/strategies",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 55504
+    }
+[2026-06-07 15:43:49.916] [32mINFO[39m: [36mRetrieved paginated strategies[39m
+    [35mreqId[39m: "req-2"
+    [35maction[39m: "find_all_strategies"
+    [35mfilters[39m: {
+      "page": 1,
+      "limit": 10
+    }
+[2026-06-07 15:43:49.963] [32mINFO[39m: [36mRequest completed: GET /api/strategies - Status 200[39m
+    [35mreqId[39m: "req-2"
+    [35mmethod[39m: "GET"
+    [35murl[39m: "/api/strategies"
+    [35mstatusCode[39m: 200
+    [35mresponseTime[39m: 6471
+    [35mrequestId[39m: "req-2"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+[2026-06-07 15:43:49.966] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-2"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 6473.723299980164
+[2026-06-07 15:45:34.215] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 15:46:10.913] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 15:46:15.020] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780829100000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 15:46:59.811] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-3"
+    [35mreq[39m: {
+      "method": "POST",
+      "url": "/api/auth/login",
+      "host": "172.24.48.1:4000",
+      "remoteAddress": "172.24.57.161",
+      "remotePort": 36920
+    }
+[2026-06-07 15:46:59.820] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-4"
+    [35mreq[39m: {
+      "method": "POST",
+      "url": "/api/auth/login",
+      "host": "172.24.48.1:4000",
+      "remoteAddress": "172.24.57.161",
+      "remotePort": 36926
+    }
+[2026-06-07 15:47:08.338] [32mINFO[39m: [36mRequest completed: POST /api/auth/login - Status 200[39m
+    [35mreqId[39m: "req-3"
+    [35mmethod[39m: "POST"
+    [35murl[39m: "/api/auth/login"
+    [35mstatusCode[39m: 200
+    [35mresponseTime[39m: 8526
+    [35mrequestId[39m: "req-3"
+    [35muserAgent[39m: "python-httpx/0.28.1"
+[2026-06-07 15:47:08.339] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-3"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8526.777699947357
+[2026-06-07 15:47:08.343] [32mINFO[39m: [36mRequest completed: POST /api/auth/login - Status 200[39m
+    [35mreqId[39m: "req-4"
+    [35mmethod[39m: "POST"
+    [35murl[39m: "/api/auth/login"
+    [35mstatusCode[39m: 200
+    [35mresponseTime[39m: 8522
+    [35mrequestId[39m: "req-4"
+    [35muserAgent[39m: "python-httpx/0.28.1"
+[2026-06-07 15:47:08.344] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-4"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8522.463699936867
+[2026-06-07 15:47:08.452] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-5"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/api/strategies?activeOnly=true",
+      "host": "172.24.48.1:4000",
+      "remoteAddress": "172.24.57.161",
+      "remotePort": 59522
+    }
+[2026-06-07 15:47:08.457] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-6"
+    [35mreq[39m: {
+      "method": "POST",
+      "url": "/api/signals/expire-stale",
+      "host": "172.24.48.1:4000",
+      "remoteAddress": "172.24.57.161",
+      "remotePort": 59528
+    }
+[2026-06-07 15:47:09.462] [32mINFO[39m: [36mExpired 0 stale signals successfully[39m
+    [35mreqId[39m: "req-6"
+    [35mexpiredCount[39m: 0
+    [35maction[39m: "expire_stale_signals"
+[2026-06-07 15:47:09.463] [32mINFO[39m: [36mRequest completed: POST /api/signals/expire-stale - Status 200[39m
+    [35mreqId[39m: "req-6"
+    [35mmethod[39m: "POST"
+    [35murl[39m: "/api/signals/expire-stale"
+    [35mstatusCode[39m: 200
+    [35mresponseTime[39m: 1005
+    [35mrequestId[39m: "req-6"
+    [35muserAgent[39m: "python-httpx/0.28.1"
+[2026-06-07 15:47:09.463] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-6"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 1005.6330000162125
+[2026-06-07 15:47:10.232] [32mINFO[39m: [36mRetrieved paginated strategies[39m
+    [35mreqId[39m: "req-5"
+    [35maction[39m: "find_all_strategies"
+    [35mfilters[39m: {
+      "page": 1,
+      "limit": 10
+    }
+[2026-06-07 15:47:10.242] [32mINFO[39m: [36mRequest completed: GET /api/strategies?activeOnly=true - Status 200[39m
+    [35mreqId[39m: "req-5"
+    [35mmethod[39m: "GET"
+    [35murl[39m: "/api/strategies?activeOnly=true"
+    [35mstatusCode[39m: 200
+    [35mresponseTime[39m: 1787
+    [35mrequestId[39m: "req-5"
+    [35muserAgent[39m: "python-httpx/0.28.1"
+[2026-06-07 15:47:10.242] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-5"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 1788.7625000476837
+[2026-06-07 15:48:43.209] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-7"
+    [35mreq[39m: {
+      "method": "OPTIONS",
+      "url": "/api/strategies",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 56197
+    }
+[2026-06-07 15:48:43.210] [32mINFO[39m: [36mRequest completed: OPTIONS /api/strategies - Status 204[39m
+    [35mreqId[39m: "req-7"
+    [35mmethod[39m: "OPTIONS"
+    [35murl[39m: "/api/strategies"
+    [35mstatusCode[39m: 204
+    [35mresponseTime[39m: 0
+    [35mrequestId[39m: "req-7"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+[2026-06-07 15:48:43.210] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-7"
+    [35mres[39m: {
+      "statusCode": 204
+    }
+    [35mresponseTime[39m: 0.47970008850097656
+[2026-06-07 15:48:43.212] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-8"
+    [35mreq[39m: {
+      "method": "OPTIONS",
+      "url": "/api/market-data/coverage?",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 56197
+    }
+[2026-06-07 15:48:43.213] [32mINFO[39m: [36mRequest completed: OPTIONS /api/market-data/coverage? - Status 204[39m
+    [35mreqId[39m: "req-8"
+    [35mmethod[39m: "OPTIONS"
+    [35murl[39m: "/api/market-data/coverage?"
+    [35mstatusCode[39m: 204
+    [35mresponseTime[39m: 0
+    [35mrequestId[39m: "req-8"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+[2026-06-07 15:48:43.213] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-8"
+    [35mres[39m: {
+      "statusCode": 204
+    }
+    [35mresponseTime[39m: 0.48120009899139404
+[2026-06-07 15:48:43.519] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-9"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/api/strategies",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 56203
+    }
+[2026-06-07 15:48:43.523] [32mINFO[39m: [36mRequest completed: GET /api/strategies - Status 401[39m
+    [35mreqId[39m: "req-9"
+    [35mmethod[39m: "GET"
+    [35murl[39m: "/api/strategies"
+    [35mstatusCode[39m: 401
+    [35mresponseTime[39m: 2
+    [35mrequestId[39m: "req-9"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+    error: {
+      "code": "TOKEN_EXPIRED",
+      "message": "Token has expired",
+      "stack":
+          AppError: Token has expired
+              at AuthService.getUserFromToken (C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api\src\services\auth\auth.service.ts:243:15)
+              at Object.authenticate (C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api\src\plugins\auth.plugin.ts:32:32)
+              at hookIterator (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:408:10)
+              at next (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:242:18)
+              at hookRunner (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:264:5)
+              at validationCompleted (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:117:5)
+              at preValidationCallback (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:101:5)
+              at handler (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:78:7)
+              at Object.handleRequest (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:30:5)
+              at next (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:338:7)
+    }
+[2026-06-07 15:48:43.524] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-9"
+    [35mres[39m: {
+      "statusCode": 401
+    }
+    [35mresponseTime[39m: 2.7051000595092773
+[2026-06-07 15:48:43.525] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-a"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/api/market-data/coverage?",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 56204
+    }
+[2026-06-07 15:48:43.528] [32mINFO[39m: [36mRequest completed: GET /api/market-data/coverage? - Status 401[39m
+    [35mreqId[39m: "req-a"
+    [35mmethod[39m: "GET"
+    [35murl[39m: "/api/market-data/coverage?"
+    [35mstatusCode[39m: 401
+    [35mresponseTime[39m: 2
+    [35mrequestId[39m: "req-a"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+    error: {
+      "code": "TOKEN_EXPIRED",
+      "message": "Token has expired",
+      "stack":
+          AppError: Token has expired
+              at AuthService.getUserFromToken (C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api\src\services\auth\auth.service.ts:243:15)
+              at Object.authenticate (C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api\src\plugins\auth.plugin.ts:32:32)
+              at hookIterator (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:408:10)
+              at next (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:242:18)
+              at hookRunner (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:264:5)
+              at validationCompleted (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:117:5)
+              at preValidationCallback (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:101:5)
+              at handler (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:78:7)
+              at Object.handleRequest (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\handle-request.js:30:5)
+              at next (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\hooks.js:338:7)
+    }
+[2026-06-07 15:48:43.528] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-a"
+    [35mres[39m: {
+      "statusCode": 401
+    }
+    [35mresponseTime[39m: 2.3817999362945557
+[2026-06-07 15:48:43.684] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-b"
+    [35mreq[39m: {
+      "method": "OPTIONS",
+      "url": "/api/auth/refresh",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 56197
+    }
+[2026-06-07 15:48:43.686] [32mINFO[39m: [36mRequest completed: OPTIONS /api/auth/refresh - Status 204[39m
+    [35mreqId[39m: "req-b"
+    [35mmethod[39m: "OPTIONS"
+    [35murl[39m: "/api/auth/refresh"
+    [35mstatusCode[39m: 204
+    [35mresponseTime[39m: 0
+    [35mrequestId[39m: "req-b"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+[2026-06-07 15:48:43.687] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-b"
+    [35mres[39m: {
+      "statusCode": 204
+    }
+    [35mresponseTime[39m: 1.8018999099731445
+[2026-06-07 15:48:43.697] [32mINFO[39m: [36mincoming request[39m
+    [35mreqId[39m: "req-c"
+    [35mreq[39m: {
+      "method": "POST",
+      "url": "/api/auth/refresh",
+      "host": "localhost:4000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 56204
+    }
+[2026-06-07 15:48:43.699] [31mERROR[39m: [36mUnhandled system error occurred[39m
+    [35mreqId[39m: "req-c"
+    [35mrequestId[39m: "req-c"
+    err: {
+      "type": "FastifyError",
+      "message": "Body cannot be empty when content-type is set to 'application/json'",
+      "stack":
+          FastifyError: Body cannot be empty when content-type is set to 'application/json'
+              at Parser.defaultJsonParser [as fn] (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\content-type-parser.js:313:12)
+              at IncomingMessage.onEnd (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\content-type-parser.js:299:27)
+              at IncomingMessage.emit (node:events:508:28)
+              at endReadableNT (node:internal/streams/readable:1701:12)
+              at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+      "code": "FST_ERR_CTP_EMPTY_JSON_BODY",
+      "name": "FastifyError",
+      "statusCode": 400
+    }
+[2026-06-07 15:48:43.703] [31mERROR[39m: [36mRequest failed: POST /api/auth/refresh - Status 500[39m
+    [35mreqId[39m: "req-c"
+    [35mmethod[39m: "POST"
+    [35murl[39m: "/api/auth/refresh"
+    [35mstatusCode[39m: 500
+    [35mresponseTime[39m: 5
+    [35mrequestId[39m: "req-c"
+    [35muserAgent[39m: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+    error: {
+      "code": "FST_ERR_CTP_EMPTY_JSON_BODY",
+      "message": "Body cannot be empty when content-type is set to 'application/json'",
+      "stack":
+          FastifyError: Body cannot be empty when content-type is set to 'application/json'
+              at Parser.defaultJsonParser [as fn] (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\content-type-parser.js:313:12)
+              at IncomingMessage.onEnd (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\fastify@5.8.5\node_modules\fastify\lib\content-type-parser.js:299:27)
+              at IncomingMessage.emit (node:events:508:28)
+              at endReadableNT (node:internal/streams/readable:1701:12)
+              at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+    }
+[2026-06-07 15:48:43.703] [32mINFO[39m: [36mrequest completed[39m
+    [35mreqId[39m: "req-c"
+    [35mres[39m: {
+      "statusCode": 500
+    }
+    [35mresponseTime[39m: 5.054499983787537
+[2026-06-07 15:48:43.713] [32mINFO[39m: [36mSocket.io client disconnected[39m
+    [35mclientId[39m: "H3a3W1u7Ju4PixhxAAAB"
+[2026-06-07 15:50:01.042] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 15:50:05.273] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780829400000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 15:55:01.049] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 15:55:03.187] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780829700000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:00:01.122] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:00:03.393] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780830000000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:05:01.779] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:05:04.248] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780830300000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:10:01.023] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:10:02.992] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780830600000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:15:00.856] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:15:02.800] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780830900000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:20:00.849] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:20:02.785] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780831200000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:25:01.048] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:25:03.807] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780831500000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:30:00.964] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:30:02.969] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780831800000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:35:00.940] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:35:07.033] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780832100000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:40:01.309] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:40:06.233] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780832400000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:45:00.845] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:45:02.697] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780832700000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:50:00.785] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:50:02.873] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780833000000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:55:00.948] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 16:55:05.855] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780833300000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 16:58:58.690] [31mERROR[39m: [36mError collecting signal status counts for metrics[39m
+    err: {
+      "type": "Error",
+      "message": "Client network socket disconnected before secure TLS connection was established",
+      "stack":
+          Error: Client network socket disconnected before secure TLS connection was established
+              at C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\pg-pool@3.14.0_pg@8.21.0\node_modules\pg-pool\index.js:45:11
+              at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+              at async <anonymous> (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\drizzle-orm@0.30.10_@opentelemetry+api@1.9.1_@types+pg@8.20.0_@types+react@18.3.1_pg@8.21.0_react@19.2.6\node_modules\src\node-postgres\session.ts:66:19)
+              at async collectSignalStatusCounts (C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api\src\plugins\metrics.plugin.ts:53:24)
+      "code": "ECONNRESET"
+    }
+[2026-06-07 17:00:02.062] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:00:11.622] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780833600000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:05:00.774] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:05:02.663] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780833900000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:10:15.370] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:10:17.612] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780834200000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:15:00.621] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:15:02.618] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780834500000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:20:01.227] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:20:04.589] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780834800000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:25:00.841] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:25:03.493] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780835100000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:30:08.180] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:30:11.756] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780835400000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:35:01.015] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:35:05.230] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780835700000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:40:05.527] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:40:22.098] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780836000000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:41:57.711] [31mERROR[39m: [36mError collecting signal status counts for metrics[39m
+    err: {
+      "type": "Error",
+      "message": "Client network socket disconnected before secure TLS connection was established",
+      "stack":
+          Error: Client network socket disconnected before secure TLS connection was established
+              at C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\pg-pool@3.14.0_pg@8.21.0\node_modules\pg-pool\index.js:45:11
+              at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+              at async <anonymous> (C:\Users\Hamza Faiz\Desktop\QuantTrading\node_modules\.pnpm\drizzle-orm@0.30.10_@opentelemetry+api@1.9.1_@types+pg@8.20.0_@types+react@18.3.1_pg@8.21.0_react@19.2.6\node_modules\src\node-postgres\session.ts:66:19)
+              at async collectSignalStatusCounts (C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\api\src\plugins\metrics.plugin.ts:53:24)
+      "code": "ECONNRESET"
+    }
+[2026-06-07 17:45:15.455] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:45:23.506] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780836300000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:50:00.834] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:50:03.568] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780836600000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 17:55:00.820] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 17:55:03.032] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780836900000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 18:00:00.530] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 18:00:02.429] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780837200000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"
+[2026-06-07 18:05:05.110] [32mINFO[39m: [36mRunning expiry-warning check[39m
+[2026-06-07 18:05:10.278] [31mERROR[39m: [36mJob failed in expiry-warning worker[39m
+    [35mworker[39m: "expiry-warning"
+    [35mjobId[39m: "repeat:45cd3cb327b0cb0d06fee00b89ebb39f:1780837500000"
+    [35mdata[39m: {}
+    error: "bind message supplies 4 parameters, but prepared statement \"\" requires 3"

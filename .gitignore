@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+.next/
+
+# Production builds and compilation output
+dist/
+build/
+out/
+
+# Python caching & compiled files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+.venv/
+.venv_quant/
+env/
+venv/
+
+# Environment files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Turborepo and cache
+.turbo/
+.cache/
+
+# OS/System files
+.DS_Store
+Thumbs.db
+
+# Backup files — keep the directory structure but never commit actual dumps
+docker/backups/*.sql.gz
+docker/backups/*.sql
+
+# Backup logs
+/var/log/quant-backup.log
+
+# Large files exceeding GitHub limit
+miniconda.sh
