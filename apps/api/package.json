@@ -24,7 +24,7 @@
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^13.0.2",
-    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/rate-limit": "^11.0.0",
     "@google/generative-ai": "^0.24.1",
     "@quant-os/shared-types": "workspace:*",
     "@quant-os/shared-utils": "workspace:*",
