@@ -28,7 +28,7 @@
     "@google/generative-ai": "^0.24.1",
     "@quant-os/shared-types": "workspace:*",
     "@quant-os/shared-utils": "workspace:*",
-    "bcryptjs": "2.4.3",
+    "bcryptjs": "3.0.3",
     "bullmq": "^5.77.6",
     "dotenv": "^16.4.5",
     "drizzle-orm": "^0.30.10",
@@ -46,7 +46,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/bcryptjs": "2.4.4",
+    "@types/bcryptjs": "3.0.0",
     "@types/jsonwebtoken": "9.0.7",
     "@types/pg": "^8.11.6",
     "drizzle-kit": "^0.21.4",
