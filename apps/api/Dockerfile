@@ -1,5 +1,5 @@
 # Stage 1: deps
-FROM node:20-alpine AS deps
+FROM node:26-alpine AS deps
 RUN apk add --no-cache libc6-compat
 RUN npm install -g pnpm
 WORKDIR /app
@@ -14,7 +14,7 @@ RUN pnpm build
 RUN pnpm prune --prod
 
 # Stage 3: runner
-FROM node:20-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
