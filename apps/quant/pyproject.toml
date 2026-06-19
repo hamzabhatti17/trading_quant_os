@@ -1,0 +1,31 @@
+[project]
+name = "quant-engine"
+version = "1.0.0"
+description = "Python Quant Engine for quant-os"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+warn_unused_configs = true
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
+
+[tool.black]
+line-length = 100
+target-version = ['py311']
+
+[tool.isort]
+profile = "black"
+line_length = 100
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]  # Line too long — handled by black formatter

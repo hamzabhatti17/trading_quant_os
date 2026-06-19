@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  api:
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=development
+    volumes:
+      - ../apps/api:/app
+      - /app/node_modules
+
+  web:
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+    volumes:
+      - ../apps/web:/app
+      - /app/node_modules
+      - /app/.next
+
+  quant:
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../apps/quant:/app
+
+  nginx:
+    # Scale nginx to 0 in development to prevent it from starting, 
+    # allowing services to be accessed directly.
+    scale: 0

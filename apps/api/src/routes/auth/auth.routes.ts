@@ -1,0 +1,188 @@
+import { eq } from 'drizzle-orm';
+import { FastifyInstance, FastifyPluginAsync, FastifyReply } from 'fastify';
+import { z } from 'zod';
+
+import { config } from '../../config';
+import { users } from '../../db/schema';
+import { authService } from '../../services/auth/auth.service';
+import { AppError, ErrorCode } from '../../utils/typed-errors';
+
+// ─── Validation schemas ──────────────────────────────────────────────────────
+
+const LoginBody = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+const RegisterBody = z.object({
+  name: z.string().min(1),
+  email: z.string().email(),
+  password: z.string().min(6),
+});
+
+// ─── Cookie helpers ──────────────────────────────────────────────────────────
+
+const REFRESH_COOKIE = 'refresh_token';
+const COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 days — matches JWT_REFRESH_EXPIRES_IN default
+
+function setRefreshCookie(reply: FastifyReply, token: string): void {
+  reply.setCookie(REFRESH_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: config.NODE_ENV === 'production',
+    path: '/',
+    maxAge: COOKIE_MAX_AGE_SECONDS,
+  });
+}
+
+function clearRefreshCookie(reply: FastifyReply): void {
+  reply.clearCookie(REFRESH_COOKIE, { path: '/' });
+}
+
+// ─── Routes ──────────────────────────────────────────────────────────────────
+
+export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance): Promise<void> => {
+  // ── POST /register ─────────────────────────────────────────────────────────
+  // PUBLIC — no auth required
+  app.post('/register', async (request, reply) => {
+    const { name, email, password } = RegisterBody.parse(request.body);
+
+    const user = await authService.register(name, email, password);
+
+    // Auto-login the user after successful registration to issue cookies/tokens
+    const tokens = await authService.login(
+      email,
+      password,
+      request.ip,
+      request.headers['user-agent']
+    );
+
+    setRefreshCookie(reply, tokens.refresh_token);
+
+    return {
+      success: true,
+      data: {
+        access_token: tokens.access_token,
+        expires_in: tokens.expires_in,
+        user,
+      },
+      requestId: request.id,
+    };
+  });
+
+  // ── POST /login ────────────────────────────────────────────────────────────
+  // PUBLIC — no auth required
+  app.post('/login', async (request, reply) => {
+    const { email, password } = LoginBody.parse(request.body);
+
+    const tokens = await authService.login(
+      email,
+      password,
+      request.ip,
+      request.headers['user-agent']
+    );
+
+    setRefreshCookie(reply, tokens.refresh_token);
+
+    // Fetch user details for the response payload
+    const [user] = await request.server.db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+      })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+
+    return {
+      success: true,
+      data: {
+        access_token: tokens.access_token,
+        expires_in: tokens.expires_in,
+        user,
+      },
+      requestId: request.id,
+    };
+  });
+
+  // ── POST /refresh ──────────────────────────────────────────────────────────
+  // PUBLIC — reads refresh_token from HTTP-only cookie, never from body
+  app.post('/refresh', async (request, reply) => {
+    const refreshToken = request.cookies[REFRESH_COOKIE];
+
+    if (!refreshToken) {
+      throw new AppError(
+        ErrorCode.INVALID_REFRESH_TOKEN,
+        'Refresh token cookie is missing',
+        401
+      );
+    }
+
+    const tokens = await authService.refresh(
+      refreshToken,
+      request.ip,
+      request.headers['user-agent']
+    );
+
+    setRefreshCookie(reply, tokens.refresh_token);
+
+    return {
+      success: true,
+      data: {
+        access_token: tokens.access_token,
+        expires_in: tokens.expires_in,
+      },
+      requestId: request.id,
+    };
+  });
+
+  // ── POST /logout ───────────────────────────────────────────────────────────
+  // PROTECTED
+  app.post('/logout', {
+    preHandler: [app.authenticate],
+  }, async (request, reply) => {
+    const refreshToken = request.cookies[REFRESH_COOKIE];
+
+    if (refreshToken) {
+      await authService.logout(refreshToken);
+    }
+
+    clearRefreshCookie(reply);
+
+    return { success: true, requestId: request.id };
+  });
+
+  // ── GET /me ────────────────────────────────────────────────────────────────
+  // PROTECTED
+  app.get('/me', {
+    preHandler: [app.authenticate],
+  }, async (request, _reply) => {
+    const userId = request.user!.id;
+
+    const [user] = await request.server.db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        last_login_at: users.last_login_at,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!user) {
+      throw new AppError(ErrorCode.UNAUTHORIZED, 'User not found', 401);
+    }
+
+    return {
+      success: true,
+      data: user,
+      requestId: request.id,
+    };
+  });
+};
+
+export default authRoutes;

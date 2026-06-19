@@ -1,0 +1,40 @@
+
+> @quant-os/web@0.0.0 dev C:\Users\Hamza Faiz\Desktop\QuantTrading\apps\web
+> next dev
+
+  ▲ Next.js 14.2.15
+  - Local:        http://localhost:3000
+  - Environments: .env.local
+
+ ✓ Starting...
+ ✓ Ready in 8.9s
+ ○ Compiling /backtesting ...
+ ✓ Compiled /backtesting in 13.8s (1265 modules)
+ GET /backtesting 200 in 14773ms
+ ✓ Compiled in 939ms (596 modules)
+ ○ Compiling /_not-found ...
+ ✓ Compiled /_not-found in 1019ms (1045 modules)
+ GET /dashboard 404 in 1374ms
+ GET /dashboard 404 in 40ms
+ ○ Compiling /login ...
+ ✓ Compiled /login in 908ms (1086 modules)
+ GET /login 200 in 1084ms
+ GET /login 200 in 93ms
+ ○ Compiling / ...
+ ✓ Compiled / in 1984ms (1230 modules)
+ ○ Compiling /charts ...
+ ✓ Compiled /charts in 3.5s (1296 modules)
+ ○ Compiling /backtesting ...
+ ✓ Compiled /backtesting in 1308ms (708 modules)
+ ○ Compiling /analytics ...
+ ✓ Compiled /analytics in 7.9s (2476 modules)
+ ○ Compiling /data ...
+ ✓ Compiled /data in 1550ms (2496 modules)
+ ○ Compiling /system ...
+ ✓ Compiled /system in 1238ms (2512 modules)
+ GET /charts 200 in 295ms
+ ○ Compiling /login ...
+ ✓ Compiled /login in 3.6s (1270 modules)
+ GET /login 200 in 2460ms
+ ○ Compiling / ...
+ ✓ Compiled / in 616ms (1300 modules)

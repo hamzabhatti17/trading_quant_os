@@ -1,0 +1,61 @@
+{
+  "version": "1.0",
+  "description": "Order Block Reversal — SMC approach",
+  "timeframes": {
+    "htf": "1d",
+    "mtf": "4h",
+    "ltf": "1h",
+    "signal_tf": "1h"
+  },
+  "entry": {
+    "direction": "both",
+    "entry_type": "limit_at_close",
+    "htf_bias_required": "any"
+  },
+  "sl": {
+    "method": "candle_high_low",
+    "buffer_pips": 3.0,
+    "min_sl_atr_multiple": 0.4,
+    "max_sl_atr_multiple": 4.0
+  },
+  "tp": {
+    "rr_target": 4.0,
+    "use_structure": false
+  },
+  "htf_conditions": [
+    {
+      "type": "structure",
+      "pattern": "higher_high",
+      "lookback": 20,
+      "timeframe": "1d"
+    }
+  ],
+  "mtf_conditions": [
+    {
+      "type": "order_block",
+      "direction": "long",
+      "lookback": 15,
+      "timeframe": "4h"
+    },
+    {
+      "type": "rsi",
+      "period": 14,
+      "operator": "<",
+      "value": 50,
+      "timeframe": "4h"
+    }
+  ],
+  "ltf_conditions": [
+    {
+      "type": "candle_pattern",
+      "pattern": "engulfing_bull",
+      "timeframe": "1h"
+    }
+  ],
+  "session_filter": {
+    "type": "session",
+    "allowed": ["london", "new_york", "overlap"]
+  },
+  "min_atr_filter": null,
+  "max_spread_pct": null
+}

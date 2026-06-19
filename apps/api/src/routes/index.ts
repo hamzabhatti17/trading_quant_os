@@ -1,0 +1,37 @@
+import { FastifyInstance } from 'fastify';
+
+import { authRoutes } from './auth/auth.routes';
+import { aiRoutes } from './ai/ai.routes';
+import { backtestRoutes } from './backtest/backtest.routes';
+import { chartsRoutes } from './charts/charts.routes';
+import { devicesRoutes } from './devices/devices.routes';
+import { healthRoutes } from './health.routes';
+import { marketDataRoutes } from './market-data/market-data.routes';
+import { signalsRoutes } from './signals/signals.routes';
+import { strategiesRoutes } from './strategies/strategies.routes';
+import { adminUsersRoutes } from './admin/users.routes';
+import { paperTradingRoutes } from './paper-trading/paper-trading.routes';
+import { systemRoutes } from './system.routes';
+
+export async function registerRoutes(app: FastifyInstance): Promise<void> {
+  // Auth routes must be registered first — login and refresh are public
+  await app.register(authRoutes, { prefix: '/auth' });
+
+  // Public health endpoint (no auth) — see health.routes.ts
+  await app.register(healthRoutes);
+
+  // Authenticated system endpoints (/system/health, /system/queues, /system/logs)
+  await app.register(systemRoutes);
+
+  await app.register(strategiesRoutes, { prefix: '/strategies' });
+  await app.register(signalsRoutes, { prefix: '/signals' });
+  await app.register(backtestRoutes, { prefix: '/backtest' });
+  await app.register(chartsRoutes, { prefix: '/charts' });
+  await app.register(aiRoutes, { prefix: '/ai' });
+  await app.register(devicesRoutes, { prefix: '/devices' });
+  await app.register(adminUsersRoutes, { prefix: '/admin/users' });
+  // Paper trading control proxy (forwards to Python quant engine)
+  await app.register(paperTradingRoutes, { prefix: '/paper-trading' });
+  // Market data proxy (sync, status, coverage, ohlcv)
+  await app.register(marketDataRoutes, { prefix: '/market-data' });
+}
