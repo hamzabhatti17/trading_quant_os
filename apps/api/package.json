@@ -30,7 +30,7 @@
     "@quant-os/shared-utils": "workspace:*",
     "bcryptjs": "2.4.3",
     "bullmq": "^5.77.6",
-    "dotenv": "^16.4.5",
+    "dotenv": "^17.4.2",
     "drizzle-orm": "^0.30.10",
     "fastify": "^5.8.5",
     "fastify-plugin": "^5.1.0",
