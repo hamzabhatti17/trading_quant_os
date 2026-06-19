@@ -131,7 +131,7 @@ jobs:
 
       # ── SSH deploy to VPS ─────────────────────────────────────────────────────
       - name: Pre-deploy backup
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
@@ -144,7 +144,7 @@ jobs:
             echo "=== Pre-deploy backup complete ==="
 
       - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
