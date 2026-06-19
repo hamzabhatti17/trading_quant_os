@@ -4,7 +4,7 @@ pydantic
 pydantic-settings
 vectorbt
 pandas>=2.2.0
-numpy>=1.26.4
+numpy>=2.4.6
 ccxt==4.2.15
 pandas-ta
 SQLAlchemy
