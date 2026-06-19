@@ -12,7 +12,7 @@ asyncpg
 psycopg2-binary
 apscheduler==3.10.4
 redis
-loguru==0.7.2
+loguru==0.7.3
 httpx
 python-dotenv==1.0.1
 requests==2.31.0
