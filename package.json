@@ -15,7 +15,7 @@
     "eslint": "^8.57.1",
     "eslint-plugin-import": "^2.32.0",
     "turbo": "^2.0.4",
-    "typescript": "^5.4.5"
+    "typescript": "^6.0.3"
   },
   "pnpm": {
     "overrides": {
