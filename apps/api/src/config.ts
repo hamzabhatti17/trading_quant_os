@@ -15,7 +15,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3001),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CORS_ORIGINS: z.string().transform(s => s.split(',')),
-  QUANT_ENGINE_URL: z.string().url().default('http://localhost:8000'),
+  QUANT_ENGINE_URL: z.string().url().default('http://localhost:8080'),
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info'),
   // AI Provider Config
   GROQ_API_KEY: z.string().optional(),
