@@ -10,7 +10,7 @@ pandas-ta
 SQLAlchemy
 asyncpg
 psycopg2-binary
-apscheduler==3.10.4
+apscheduler==3.11.2
 redis
 loguru==0.7.2
 httpx
