@@ -66,6 +66,8 @@ export interface TradingChartProps {
   isLoading?: boolean;
   timeframe?: string;
   onTimeframeChange?: (tf: string) => void;
+  /** The candle that is still forming — redrawn in place on every tick. */
+  liveCandle?: CandleData | null;
 }
 
 type CandleSeries = ISeriesApi<'Candlestick'>;
@@ -336,7 +338,12 @@ export function TradingChart({
   isLoading = false,
   timeframe = '1h',
   onTimeframeChange,
+  liveCandle = null,
 }: TradingChartProps) {
+  // First candle of the data set last drawn: tells a new data set (jump to
+  // the newest candle) from the same one growing (leave the user's scroll alone).
+  const datasetStartRef = useRef<number | null>(null);
+  const lastDrawnTimeRef = useRef<number>(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -546,6 +553,8 @@ export function TradingChart({
     if (visibleCandles.length === 0) {
       candleRef.current.setData([]);
       volumeRef.current?.setData([]);
+      datasetStartRef.current = null;
+      lastDrawnTimeRef.current = 0;
       return;
     }
 
@@ -567,10 +576,46 @@ export function TradingChart({
       volumeRef.current.setData(volumeData);
     }
 
-    if (replayIndex === undefined) {
+    const firstTime = candleData[0]!.time as number;
+    const lastTime = candleData[candleData.length - 1]!.time as number;
+    const span = lastTime - firstTime;
+    const previousStart = datasetStartRef.current;
+    // Same data set = same start, give or take older history being prepended.
+    const isNewDataset =
+      previousStart === null || Math.abs(firstTime - previousStart) > Math.max(span, 1) * 0.9;
+    datasetStartRef.current = firstTime;
+    lastDrawnTimeRef.current = lastTime;
+
+    if (replayIndex === undefined && isNewDataset) {
       chartRef.current?.timeScale().scrollToRealTime();
     }
   }, [visibleCandles, replayIndex]);
+
+  // Redraw the forming candle in place. update() only accepts the newest bar
+  // or a later one, so anything older than what is drawn is ignored.
+  useEffect(() => {
+    if (!liveCandle || !candleRef.current || replayIndex !== undefined) return;
+    const time = toUTC(liveCandle.time);
+    if ((time as number) < lastDrawnTimeRef.current) return;
+    try {
+      candleRef.current.update({
+        time,
+        open: liveCandle.open,
+        high: liveCandle.high,
+        low: liveCandle.low,
+        close: liveCandle.close,
+      });
+      volumeRef.current?.update({
+        time,
+        value: liveCandle.volume,
+        color:
+          liveCandle.close >= liveCandle.open ? 'rgba(63, 185, 80, 0.35)' : 'rgba(247, 129, 102, 0.35)',
+      });
+      lastDrawnTimeRef.current = time as number;
+    } catch {
+      // The series was reset between renders; the next tick draws it.
+    }
+  }, [liveCandle, visibleCandles, replayIndex]);
 
   // Update Technical Indicators
   useEffect(() => {

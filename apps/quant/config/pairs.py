@@ -42,7 +42,6 @@ PAIRS: dict[str, PairConfig] = {
     # Broker CFD price from MetaTrader 5 (not Binance spot) — fed by apps/mt5-bridge
     # Tokenised gold on Binance spot: free, 24/7, tracks the gold price. History from 2020-08.
     "PAXGUSDT": PairConfig("PAXGUSDT", AssetClass.CRYPTO, DataSource.BINANCE, "PAXG/USDT", 1.0, 0.0003, 2,  6,  "PAX Gold (tokenised gold) / Tether"),
-    "BTCUSD":   PairConfig("BTCUSD",   AssetClass.CRYPTO, DataSource.MT5,     "BTCUSD",    1.0, 0.0005, 2,  5,  "Bitcoin / US Dollar (MT5)"),
 
     # ── FOREX (top 10) ───────────────────────────────────────────────────────
     "EURUSD":   PairConfig("EURUSD",   AssetClass.FOREX,  DataSource.OANDA, "EUR_USD",    0.0001, 0.0001, 5, 20, "Euro / US Dollar"),
