@@ -12,7 +12,7 @@ Public market data only — no API key.
 
 Env:
   BINANCE_STREAM_ENABLED     true | false            (default true)
-  BINANCE_STREAM_TIMEFRAMES  comma list              (default 5m,15m,1h,4h,1d)
+  BINANCE_STREAM_TIMEFRAMES  comma list              (default 1m,5m,15m,1h,4h,1d,1w)
   BINANCE_WS_BASE            default wss://stream.binance.com:9443
   BINANCE_REST_BASE          default https://api.binance.com
 """
@@ -54,7 +54,7 @@ class BinanceCandleStream:
     def __init__(self) -> None:
         self.enabled = _env_flag("BINANCE_STREAM_ENABLED", True)
         self.timeframes = [
-            tf.strip() for tf in os.getenv("BINANCE_STREAM_TIMEFRAMES", "5m,15m,1h,4h,1d").split(",") if tf.strip()
+            tf.strip() for tf in os.getenv("BINANCE_STREAM_TIMEFRAMES", "1m,5m,15m,1h,4h,1d,1w").split(",") if tf.strip()
         ]
         self.ws_base = os.getenv("BINANCE_WS_BASE", "wss://stream.binance.com:9443").rstrip("/")
         self.rest_base = os.getenv("BINANCE_REST_BASE", "https://api.binance.com").rstrip("/")
@@ -167,7 +167,7 @@ class BinanceCandleStream:
         if (pair, tf) not in self._synced:
             return  # the gap fill will pick this candle up
         candle = _kline_to_candle(kline["t"], kline["o"], kline["h"], kline["l"], kline["c"], kline["v"])
-        await store_ohlcv_batch([candle], pair, tf)
+        await store_ohlcv_batch([candle], pair, tf, overwrite=True)
         self._stored += 1
         self._last_closed[f"{pair}:{tf}"] = candle["time"]
 
@@ -224,13 +224,40 @@ class BinanceCandleStream:
 
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         closed = [r for r in rows if int(r[6]) < now_ms]  # r[6] = close time
-        # The stored newest candle comes back as the first row — not new.
+        # The stored newest candle comes back as the first row. It is written
+        # again on purpose: it may have been stored while still forming.
         fresh = [r for r in closed if start_ms is None or int(r[0]) > start_ms]
-        if fresh:
-            candles = [_kline_to_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in fresh]
-            await store_ohlcv_batch(candles, pair, tf)
+        if closed:
+            candles = [_kline_to_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in closed]
+            await store_ohlcv_batch(candles, pair, tf, overwrite=True)
             self._last_closed[f"{pair}:{tf}"] = candles[-1]["time"]
         return rows, len(fresh), (int(fresh[-1][0]) if fresh else None)
+
+    # ── One-off repair ───────────────────────────────────────────────────────
+
+    async def repair(self, since: datetime, pairs: list[str] | None = None) -> dict[str, int]:
+        """
+        Re-download every closed candle from `since` and overwrite what is stored.
+        Corrects candles that an older sync stored while they were still forming.
+        """
+        start = int(since.timestamp() * 1000)
+        rewritten: dict[str, int] = {}
+        async with httpx.AsyncClient(base_url=self.rest_base, timeout=30) as client:
+            for symbol, pair in self._symbol_to_pair.items():
+                if pairs and pair not in pairs:
+                    continue
+                for tf in self.timeframes:
+                    start_ms, count = start, 0
+                    while True:
+                        rows, _, last_ms = await self._fetch_and_store(client, symbol, pair, tf, start_ms)
+                        count += sum(1 for r in rows if int(r[0]) >= start_ms)
+                        if len(rows) < REST_PAGE or last_ms is None:
+                            break
+                        start_ms = last_ms
+                        await asyncio.sleep(0.05)
+                    rewritten[f"{pair}:{tf}"] = count
+                    print(f"{pair} {tf}: {count} candles rewritten", flush=True)
+        return rewritten
 
     # ── Status ───────────────────────────────────────────────────────────────
 
@@ -253,3 +280,18 @@ class BinanceCandleStream:
 
 
 binance_stream = BinanceCandleStream()
+
+
+if __name__ == "__main__":
+    # python -m apps.quant.data.binance_stream --repair-since 2026-06-01 [--pairs BTCUSDT,ETHUSDT]
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Rewrite stored Binance candles from the exchange.")
+    parser.add_argument("--repair-since", required=True, help="UTC date, e.g. 2026-06-01")
+    parser.add_argument("--pairs", default="", help="comma list; default all Binance pairs")
+    cli = parser.parse_args()
+    since_dt = datetime.fromisoformat(cli.repair_since).replace(tzinfo=timezone.utc)
+    result = asyncio.run(
+        BinanceCandleStream().repair(since_dt, [p.strip() for p in cli.pairs.split(",") if p.strip()] or None)
+    )
+    print(f"REPAIR DONE: {sum(result.values())} candles rewritten")

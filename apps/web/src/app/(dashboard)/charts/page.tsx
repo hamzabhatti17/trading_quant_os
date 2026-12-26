@@ -15,6 +15,7 @@ import {
 
 import { useChartData } from '@/hooks/use-chart-data';
 import { useChartMarkers } from '@/hooks/use-chart-markers';
+import { useLiveCandles, type LiveCandle, type LiveStatus } from '@/hooks/use-live-candles';
 import { useStrategies } from '@/hooks/use-strategies';
 import { useSignal } from '@/hooks/use-signals';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -44,13 +45,15 @@ const TradingChart = dynamic(
 const PAIR_GROUPS: { label: string; pairs: string[] }[] = [
   {
     label: 'Crypto',
-    pairs: ['BTCUSDT', 'BTCUSD', 'PAXGUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'LINKUSDT', 'DOTUSDT'],
+    pairs: ['BTCUSDT', 'PAXGUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'LINKUSDT', 'DOTUSDT'],
   },
   { label: 'Forex', pairs: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'EURGBP', 'EURJPY', 'GBPJPY'] },
   { label: 'Gold', pairs: ['XAUUSD'] },
   { label: 'Stocks', pairs: ['SPY', 'QQQ', 'DIA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'TSLA', 'META'] },
 ];
 const ALL_PAIRS = PAIR_GROUPS.flatMap((g) => g.pairs);
+// Pairs with a free real-time stream (Binance spot).
+const LIVE_PAIRS = new Set(PAIR_GROUPS[0]!.pairs);
 const PAIR_SET = new Set(ALL_PAIRS);
 
 const TIMEFRAMES: { value: string; label: string }[] = [
@@ -117,6 +120,52 @@ function ChartsPageSkeleton() {
         <Skeleton className="h-full w-full bg-bg-surface/50 border border-border-default rounded-lg" />
       </div>
       <div className="h-9 border-t border-border-default bg-bg-surface" />
+    </div>
+  );
+}
+
+function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(total / 86_400);
+  const h = Math.floor((total % 86_400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (d > 0) return `${d}d ${pad(h)}:${pad(m)}:${pad(sec)}`;
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+}
+
+/** Live price, connection state and time left on the forming candle. */
+function LiveBadge({ status, live }: { status: LiveStatus; live: LiveCandle | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const isLive = status === 'live' && live !== null;
+  const up = live ? live.close >= live.open : true;
+  return (
+    <div
+      data-testid="live-badge"
+      className="absolute bottom-10 right-20 z-20 flex items-center gap-2 rounded-md border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-mono shadow-lg pointer-events-none select-none"
+    >
+      <span
+        className={`h-2 w-2 rounded-full ${isLive ? 'bg-green-500 animate-pulse' : 'bg-yellow-500'}`}
+      />
+      <span className="font-bold uppercase tracking-wider text-text-secondary">
+        {isLive ? 'Live' : status === 'reconnecting' ? 'Reconnecting' : 'Connecting'}
+      </span>
+      {live && (
+        <>
+          <span className={`font-bold ${up ? 'text-green-400' : 'text-red-400'}`}>
+            {live.close.toLocaleString(undefined, { maximumFractionDigits: 8 })}
+          </span>
+          <span className="text-text-secondary">
+            closes in <span className="font-bold text-text-primary">{formatCountdown(live.closesAt - now)}</span>
+          </span>
+        </>
+      )}
     </div>
   );
 }
@@ -249,10 +298,21 @@ function ChartsPageInner() {
     ];
   }, [selectedSignalId, signalDetailQuery.data]);
 
-  const candles: CandleData[] = chartQuery.data?.candles ?? [];
+  // Live candles for pairs with a real-time stream.
+  const liveFeed = useLiveCandles(symbol, tf, LIVE_PAIRS.has(symbol));
+
+  // History from our database + the newest closed candles from the stream,
+  // keyed by candle time so a candle is never drawn twice.
+  const candles: CandleData[] = useMemo(() => {
+    const byTime = new Map<number, CandleData>();
+    for (const c of chartQuery.data?.candles ?? []) byTime.set(Date.parse(c.time), c);
+    for (const c of liveFeed.tail) byTime.set(Date.parse(c.time), c);
+    return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c);
+  }, [chartQuery.data, liveFeed.tail]);
   const markers: SignalMarker[] = markersQuery.data ?? [];
 
-  const isLoading = chartQuery.isLoading || (showSignals && markersQuery.isLoading);
+  // The stream's recent candles can be shown while our own history is loading.
+  const isLoading = chartQuery.isLoading && candles.length === 0;
   const hasNoData = !chartQuery.isLoading && candles.length === 0;
   const chartError = chartQuery.error as { message?: string } | null;
 
@@ -427,7 +487,9 @@ function ChartsPageInner() {
           isLoading={isLoading}
           timeframe={tf}
           onTimeframeChange={setTimeframe}
+          liveCandle={liveFeed.live}
         />
+        {LIVE_PAIRS.has(symbol) && <LiveBadge status={liveFeed.status} live={liveFeed.live} />}
       </div>
 
       {/* ─── HOVER INFO BAR (36px) ──────────────────────────────────────── */}

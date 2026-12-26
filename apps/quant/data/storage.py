@@ -10,21 +10,31 @@ async def store_ohlcv_batch(
     candles: list[dict],
     pair: str,
     timeframe: str,
-    db_session=None
+    db_session=None,
+    overwrite: bool = False,
 ) -> int:
     """
     Batch-insert OHLCV candles into market_data table.
     Each candle dict must have: time (datetime UTC), open, high, low, close, volume
     Uses ON CONFLICT DO NOTHING — safe to re-run.
+    With overwrite=True an existing candle is replaced instead (use only with
+    closed candles from the source of truth, e.g. to correct a candle that was
+    stored while still forming).
     Returns count of NEW rows inserted (not total, not updated).
     """
     if not candles:
         return 0
-    
+
     if db_session is None:
         async with get_session() as session:
-            return await store_ohlcv_batch(candles, pair, timeframe, db_session=session)
-            
+            return await store_ohlcv_batch(candles, pair, timeframe, db_session=session, overwrite=overwrite)
+
+    on_conflict = (
+        "DO UPDATE SET open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, "
+        "close = EXCLUDED.close, volume = EXCLUDED.volume"
+        if overwrite else "DO NOTHING"
+    )
+
     BATCH_SIZE = 1000
     total_inserted = 0
     
@@ -33,10 +43,10 @@ async def store_ohlcv_batch(
         # Build INSERT with ON CONFLICT DO NOTHING
         # Primary key is (time, pair, timeframe)
         result = await db_session.execute(
-            text("""
+            text(f"""
             INSERT INTO market_data (time, pair, timeframe, open, high, low, close, volume)
             VALUES (:time, :pair, :timeframe, :open, :high, :low, :close, :volume)
-            ON CONFLICT (time, pair, timeframe) DO NOTHING
+            ON CONFLICT (time, pair, timeframe) {on_conflict}
             """),
             [{"time": c["time"], "pair": pair, "timeframe": timeframe,
               "open": c["open"], "high": c["high"], "low": c["low"],

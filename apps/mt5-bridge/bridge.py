@@ -85,7 +85,7 @@ class Config:
     def __init__(self) -> None:
         self.api_url = env("BRIDGE_API_URL", "http://localhost:4000/api").rstrip("/")
         self.api_key = env("INTERNAL_API_KEY")
-        self.pairs = [p.strip().upper() for p in env("MT5_PAIRS", "XAUUSD,BTCUSD").split(",") if p.strip()]
+        self.pairs = [p.strip().upper() for p in env("MT5_PAIRS", "XAUUSD").split(",") if p.strip()]
         self.timeframes = [t.strip() for t in env("MT5_TIMEFRAMES", "5m,15m,1h,4h,1d").split(",") if t.strip()]
         self.symbol_map = dict(
             item.split("=", 1) for item in env("MT5_SYMBOL_MAP").split(",") if "=" in item

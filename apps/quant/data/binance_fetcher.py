@@ -43,6 +43,12 @@ CANDLES_PER_REQUEST = 1000   # Binance max per request
 RATE_LIMIT_SLEEP = 0.2       # seconds between requests (conservative)
 
 
+_TF_MS = {
+    "1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000,
+    "4h": 14_400_000, "1d": 86_400_000, "1w": 604_800_000,
+}
+
+
 async def fetch_ohlcv_binance(
     symbol_ccxt: str,
     timeframe: str,
@@ -75,9 +81,14 @@ async def fetch_ohlcv_binance(
         if not raw:
             break
 
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         for candle in raw:
             ts_ms = candle[0]
             if ts_ms >= until_ms:
+                break
+            # Never store a candle that is still forming: its values are
+            # incomplete and the insert would never be corrected afterwards.
+            if ts_ms + _TF_MS.get(timeframe, 0) > now_ms:
                 break
             all_candles.append({
                 "time": datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc),
