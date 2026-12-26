@@ -14,7 +14,7 @@ import { Info, Save, Plus, ShieldAlert, Cpu } from 'lucide-react';
 import { patch, post } from '@/lib/api';
 
 const PAIRS_BY_CLASS: Record<AssetClass, string[]> = {
-  [AssetClass.crypto]: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
+  [AssetClass.crypto]: ['BTCUSDT', 'BTCUSD', 'PAXGUSDT', 'ETHUSDT', 'SOLUSDT'],
   [AssetClass.forex]: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD'],
   [AssetClass.gold]: ['XAUUSD'],
   [AssetClass.stock]: ['NASDAQ', 'SP500', 'DAX', 'FTSE100'],

@@ -1,6 +1,14 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any
+
+from apps.quant.strategies.live_eval import (
+    TIMEFRAME_DELTA,
+    evaluate_latest_bar,
+    load_df_map,
+    parse_rules,
+    tf_value,
+)
 
 from apps.quant.strategies.rule_engine import evaluate_rules, SignalCandidate
 import apps.quant.strategies.rule_engine as rule_engine
@@ -25,7 +33,17 @@ def get_asset_class(pair: str, strategy_asset_classes: List[str]) -> str:
         return strategy_asset_classes[0]
     return "crypto"
 
-async def scan_strategy(strategy: Dict[str, Any]) -> List[SignalCandidate]:
+async def _first_emit(strategy_id: str, pair: str, signal_time: datetime) -> bool:
+    """True the first time a (strategy, pair, candle) signal is seen; later scans return False."""
+    key = f"scanner:emitted:{strategy_id}:{pair}:{signal_time.isoformat()}"
+    try:
+        return bool(await redis_client.set(key, "1", ex=7 * 24 * 3600, nx=True))
+    except Exception as exc:
+        logger.warning(f"Signal dedupe check failed ({exc}) — emitting anyway")
+        return True
+
+
+async def scan_strategy(strategy: Dict[str, Any]) -> List[Any]:
     """
     Scans recent candles for all supported pairs in a strategy,
     evaluating technical rules and filtering candidates.
@@ -38,7 +56,36 @@ async def scan_strategy(strategy: Dict[str, Any]) -> List[SignalCandidate]:
     strategy_rejected = 0
     pairs_scanned_count = 0
     
+    # Strategies written against the strategy schema are evaluated with the same
+    # evaluator the backtester uses, on the candle that has just closed.
+    rules = parse_rules(rules_json)
+
     for pair in supported_pairs:
+        if rules is not None:
+            signal_tf = tf_value(rules.timeframes.signal_tf)
+            df_map = await load_df_map(pair, rules)
+            signal_df = df_map.get(signal_tf)
+            if signal_df is None or len(signal_df) < 51:
+                have = 0 if signal_df is None else len(signal_df)
+                logger.warning(f"Skipping pair {pair}: insufficient {signal_tf} candle data ({have}/51 required)")
+                continue
+
+            pairs_scanned_count += 1
+            cand = evaluate_latest_bar(df_map, rules, pair, min_rr)
+            if cand is None:
+                continue
+
+            # Ignore a signal on an old candle (feed paused), and one already emitted.
+            delta = TIMEFRAME_DELTA.get(signal_tf, timedelta(hours=1))
+            age = datetime.now(timezone.utc) - (cand.signal_time + delta)
+            if age > max(delta, timedelta(minutes=20)):
+                logger.info(f"Skipping stale signal for {pair}: candle closed {age} ago")
+                continue
+            if await _first_emit(str(strategy.get("id")), pair, cand.signal_time):
+                candidates.append(cand)
+            continue
+
+        # Legacy rules_json format — keep the original engine.
         # Fetch last 200 candles from DB (1h timeframe)
         df = await get_latest_ohlcv(pair, "1h", limit=200)
         if len(df) < 50:
@@ -136,7 +183,10 @@ async def run_scan_for_active_strategies() -> Dict[str, Any]:
                 "session": cand.session,
                 "market_regime": cand.market_regime,
                 "htf_bias": cand.htf_bias,
-                "triggered_at": cand.candle_time.isoformat().replace("+00:00", "Z"),
+                # rule_evaluator candidates carry signal_time; legacy ones candle_time
+                "triggered_at": (
+                    getattr(cand, "signal_time", None) or cand.candle_time
+                ).isoformat().replace("+00:00", "Z"),
                 "expiry_minutes": int(strategy.get("signal_expiry_minutes", 240))
             }
             

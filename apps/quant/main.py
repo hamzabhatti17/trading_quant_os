@@ -12,6 +12,7 @@ from apps.quant.scheduler.jobs import (
     initial_backfill_check,
 )
 from apps.quant.utils.api_client import get_strategies
+from apps.quant.data.binance_stream import binance_stream
 from apps.quant.api.routes import health, backtest, scanner, market_data
 from apps.quant.api.routes.paper_trading import manager as paper_trading_manager
 
@@ -26,6 +27,12 @@ async def lifespan(app: FastAPI):
 
     # One-shot: warn if any pair/tf has < 100 candles (non-blocking)
     asyncio.create_task(initial_backfill_check())
+
+    # Real-time Binance candles -> market_data (charts, scanner, forward tests).
+    try:
+        await binance_stream.start()
+    except Exception as exc:
+        logger.warning(f"Binance candle stream failed to start: {exc}")
 
     # Auto-start paper trading for ForwardTesting/Active strategies.
     # Use the route module's singleton so /status and /trades endpoints
@@ -52,6 +59,7 @@ async def lifespan(app: FastAPI):
     if (
         getattr(paper_trading_manager, "_binance", None) is not None
         or getattr(paper_trading_manager, "_oanda", None) is not None
+        or getattr(paper_trading_manager, "_mt5", None) is not None
     ):
         logger.info("Shutting down paper traders...")
         try:
@@ -59,6 +67,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.exception(f"Error stopping paper traders on shutdown: {exc}")
 
+    await binance_stream.stop()
     scheduler.shutdown()
     logger.info("Quant engine shutdown")
 

@@ -169,7 +169,11 @@ async def sync_all_crypto(
     timeframes: subset, or None = all timeframes from config
     Returns list of result dicts per (pair, timeframe).
     """
-    target_pairs = pairs or ALL_CRYPTO
+    # Only pairs sourced from Binance — MT5-fed pairs (e.g. BTCUSD) arrive via the bridge
+    target_pairs = [
+        p for p in (pairs or list(PAIRS))
+        if p in PAIRS and PAIRS[p].data_source.value == "binance"
+    ]
     target_tfs   = timeframes or TIMEFRAMES
     results = []
 

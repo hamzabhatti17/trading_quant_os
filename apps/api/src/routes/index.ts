@@ -6,6 +6,7 @@ import { backtestRoutes } from './backtest/backtest.routes';
 import { chartsRoutes } from './charts/charts.routes';
 import { devicesRoutes } from './devices/devices.routes';
 import { healthRoutes } from './health.routes';
+import { marketDataIngestRoutes } from './market-data/market-data-ingest.routes';
 import { marketDataRoutes } from './market-data/market-data.routes';
 import { signalsRoutes } from './signals/signals.routes';
 import { strategiesRoutes } from './strategies/strategies.routes';
@@ -34,4 +35,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(paperTradingRoutes, { prefix: '/paper-trading' });
   // Market data proxy (sync, status, coverage, ohlcv)
   await app.register(marketDataRoutes, { prefix: '/market-data' });
+  // Candle push endpoint for external feeders (MT5 bridge) — x-internal-key auth, no JWT
+  await app.register(marketDataIngestRoutes, { prefix: '/market-data' });
 }

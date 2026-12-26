@@ -12,6 +12,7 @@ class DataSource(str, Enum):
     OANDA = "oanda"           # OANDA v20 REST — needs API key
     YFINANCE = "yfinance"     # yfinance — free, unofficial
     ALPHA_VANTAGE = "alpha_vantage"  # fallback for forex if OANDA not configured
+    MT5 = "mt5"               # pushed by apps/mt5-bridge via POST /api/market-data/ingest
 
 @dataclass
 class PairConfig:
@@ -38,6 +39,10 @@ PAIRS: dict[str, PairConfig] = {
     "AVAXUSDT": PairConfig("AVAXUSDT", AssetClass.CRYPTO, DataSource.BINANCE, "AVAX/USDT", 1.0, 0.0004, 3,  5,  "Avalanche / Tether"),
     "LINKUSDT": PairConfig("LINKUSDT", AssetClass.CRYPTO, DataSource.BINANCE, "LINK/USDT", 1.0, 0.0004, 3,  7,  "Chainlink / Tether"),
     "DOTUSDT":  PairConfig("DOTUSDT",  AssetClass.CRYPTO, DataSource.BINANCE, "DOT/USDT",  1.0, 0.0004, 3,  7,  "Polkadot / Tether"),
+    # Broker CFD price from MetaTrader 5 (not Binance spot) — fed by apps/mt5-bridge
+    # Tokenised gold on Binance spot: free, 24/7, tracks the gold price. History from 2020-08.
+    "PAXGUSDT": PairConfig("PAXGUSDT", AssetClass.CRYPTO, DataSource.BINANCE, "PAXG/USDT", 1.0, 0.0003, 2,  6,  "PAX Gold (tokenised gold) / Tether"),
+    "BTCUSD":   PairConfig("BTCUSD",   AssetClass.CRYPTO, DataSource.MT5,     "BTCUSD",    1.0, 0.0005, 2,  5,  "Bitcoin / US Dollar (MT5)"),
 
     # ── FOREX (top 10) ───────────────────────────────────────────────────────
     "EURUSD":   PairConfig("EURUSD",   AssetClass.FOREX,  DataSource.OANDA, "EUR_USD",    0.0001, 0.0001, 5, 20, "Euro / US Dollar"),
@@ -52,7 +57,8 @@ PAIRS: dict[str, PairConfig] = {
     "GBPJPY":   PairConfig("GBPJPY",   AssetClass.FOREX,  DataSource.OANDA, "GBP_JPY",    0.01,   0.013,  3, 20, "British Pound / Japanese Yen"),
 
     # ── GOLD ─────────────────────────────────────────────────────────────────
-    "XAUUSD":   PairConfig("XAUUSD",   AssetClass.GOLD,   DataSource.YFINANCE, "GC=F",    0.01,   0.0005, 2, 10, "Gold / US Dollar"),
+    # Spot gold from MetaTrader 5 — fed by apps/mt5-bridge (was yfinance GC=F futures)
+    "XAUUSD":   PairConfig("XAUUSD",   AssetClass.GOLD,   DataSource.MT5,      "XAUUSD",  0.01,   0.0005, 2, 10, "Gold / US Dollar"),
 
     # ── STOCKS (top 10 US — indices + mega caps via yfinance) ────────────────
     "SPY":      PairConfig("SPY",      AssetClass.STOCK,  DataSource.YFINANCE, "SPY",     0.01,   0.0002, 2, 20, "S&P 500 ETF"),

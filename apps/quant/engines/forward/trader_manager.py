@@ -1,13 +1,14 @@
 """
-Manages all paper traders (Binance + OANDA).
+Manages all paper traders (Binance + OANDA + MT5).
 Single entry point: start_all(), stop_all(), get_status().
 """
 
 from loguru import logger
 
-from apps.quant.engines.forward.binance_trader import BinancePaperTrader
+from apps.quant.data.binance_stream import binance_stream
+from apps.quant.engines.forward.mt5_trader import MT5PaperTrader, StreamPaperTrader
 from apps.quant.engines.forward.oanda_trader import OANDAPaperTrader
-from apps.quant.config.pairs import ALL_CRYPTO, ALL_FOREX
+from apps.quant.config.pairs import ALL_FOREX, PAIRS
 
 
 # Statuses that indicate a strategy should have paper trading active.
@@ -15,32 +16,59 @@ from apps.quant.config.pairs import ALL_CRYPTO, ALL_FOREX
 _PAPER_TRADING_STATUSES = {"forward_testing", "active"}
 
 
+def _is_mt5_pair(pair: str) -> bool:
+    """True for pairs whose candles are fed by the MT5 bridge (any asset class)."""
+    return pair in PAIRS and PAIRS[pair].data_source.value == "mt5"
+
+
+def _is_binance_pair(pair: str) -> bool:
+    """True for pairs whose candles are written by the real-time Binance stream."""
+    return pair in PAIRS and PAIRS[pair].data_source.value == "binance"
+
+
 class PaperTraderManager:
     """Singleton-style manager (one per process)."""
 
     def __init__(self):
-        self._binance: BinancePaperTrader | None = None
+        self._binance: StreamPaperTrader  | None = None
         self._oanda:   OANDAPaperTrader   | None = None
+        self._mt5:     MT5PaperTrader     | None = None
 
     async def start_all(self, strategies: list[dict]) -> dict:
-        crypto_strats = [s for s in strategies if "crypto" in s.get("asset_classes", [])]
         forex_strats  = [s for s in strategies if "forex"  in s.get("asset_classes", [])]
 
-        # Collect unique pairs across strategies, filtered to known pairs only
-        crypto_pairs = list({
-            p for s in crypto_strats for p in s.get("supported_pairs", []) if p in ALL_CRYPTO
+        # Pairs are routed by where their candles come from, not by asset class:
+        # Binance pairs (BTCUSDT, PAXGUSDT) are fed by the real-time stream,
+        # MT5 pairs (XAUUSD, BTCUSD) by the bridge. Both land in market_data.
+        binance_pairs = sorted({
+            p for s in strategies for p in s.get("supported_pairs", []) if _is_binance_pair(p)
         })
+        binance_strats = [
+            s for s in strategies if any(_is_binance_pair(p) for p in s.get("supported_pairs", []))
+        ]
         forex_pairs = list({
-            p for s in forex_strats for p in s.get("supported_pairs", []) if p in ALL_FOREX
+            p for s in forex_strats for p in s.get("supported_pairs", [])
+            if p in ALL_FOREX and not _is_mt5_pair(p)
         })
+        mt5_pairs = sorted({
+            p for s in strategies for p in s.get("supported_pairs", []) if _is_mt5_pair(p)
+        })
+        mt5_strats = [
+            s for s in strategies if any(_is_mt5_pair(p) for p in s.get("supported_pairs", []))
+        ]
 
-        if crypto_pairs and crypto_strats:
-            self._binance = BinancePaperTrader(crypto_pairs, crypto_strats)
+        if binance_pairs and binance_strats:
+            await binance_stream.start()  # no-op when already running
+            self._binance = StreamPaperTrader(binance_pairs, binance_strats)
             await self._binance.start()
 
         if forex_pairs and forex_strats:
             self._oanda = OANDAPaperTrader(forex_pairs, forex_strats)
             await self._oanda.start()
+
+        if mt5_pairs and mt5_strats:
+            self._mt5 = MT5PaperTrader(mt5_pairs, mt5_strats)
+            await self._mt5.start()
 
         return self.get_status()
 
@@ -51,23 +79,36 @@ class PaperTraderManager:
         if self._oanda:
             await self._oanda.stop()
             self._oanda = None
+        if self._mt5:
+            await self._mt5.stop()
+            self._mt5 = None
         return {"status": "stopped"}
 
     def get_status(self) -> dict:
         binance_status = self._binance.get_status() if self._binance else {"running": False}
+        binance_status = {**binance_status, "stream": binance_stream.get_status()}
         oanda_status   = self._oanda.get_status()   if self._oanda   else {"running": False}
+        mt5_status     = self._mt5.get_status()     if self._mt5     else {"running": False}
         return {
-            "running":  bool(binance_status.get("running") or oanda_status.get("running")),
+            "running":  bool(
+                binance_status.get("running")
+                or oanda_status.get("running")
+                or mt5_status.get("running")
+            ),
             "binance":  binance_status,
             "oanda":    oanda_status,
+            "mt5":      mt5_status,
         }
 
     async def get_all_open_trades(self) -> list[dict]:
         trades: list[dict] = []
-        for trader in (self._binance, self._oanda):
+        for source, trader in (
+            ("binance", self._binance),
+            ("oanda", self._oanda),
+            ("mt5", self._mt5),
+        ):
             if trader is None:
                 continue
-            source = "binance" if trader is self._binance else "oanda"
             for t in await trader.state.get_all_trades():
                 trades.append({
                     "pair":             t.pair,

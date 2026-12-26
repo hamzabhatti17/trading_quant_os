@@ -175,50 +175,56 @@ class BasePaperTrader(ABC):
             # Take last candidate only (most recent on the candle)
             cand = candidates[-1]
 
-            # Build signal payload
-            asset_class = (
-                PAIRS[pair].asset_class.value if pair in PAIRS else "crypto"
-            )
-            signal_data = {
-                "strategy_id":      strategy["id"],
-                "strategy_version": strategy.get("version", 1),
-                "asset_class":      asset_class,
-                "pair":             pair,
-                "type":             "paper",
-                "entry_price":      cand.entry_price,
-                "sl_price":         cand.sl_price,
-                "tp_price":         cand.tp_price,
-                "planned_rr":       cand.planned_rr,
-                "session":          cand.session,
-                "market_regime":    cand.market_regime,
-                "htf_bias":         cand.htf_bias,
-                "expiry_minutes":   strategy.get("signal_expiry_minutes", 240),
-            }
-            try:
-                signal = await post_signal(signal_data)
-                signal_id = signal.get("id") if isinstance(signal, dict) else str(signal)
-                if not signal_id:
-                    logger.error(f"post_signal returned no ID for {pair}")
-                    continue
-            except Exception as e:
-                logger.error(f"Failed to post signal for {pair}: {e}")
-                continue
+            if await self._post_and_open(strategy, pair, cand):
+                break  # one signal per pair per candle
 
-            # Open paper trade in state manager
-            expiry_dt = datetime.now(timezone.utc) + timedelta(
-                minutes=strategy.get("signal_expiry_minutes", 240)
-            )
-            trade = OpenPaperTrade(
-                signal_id   = signal_id,
-                pair        = pair,
-                direction   = cand.direction,
-                entry_price = cand.entry_price,
-                sl_price    = cand.sl_price,
-                tp_price    = cand.tp_price,
-                planned_rr  = cand.planned_rr,
-                strategy_id = strategy["id"],
-                opened_at   = datetime.now(timezone.utc),
-                expiry_at   = expiry_dt,
-            )
-            await self.state.open_trade(trade)
-            break  # one signal per pair per candle
+    async def _post_and_open(
+        self, strategy: dict, pair: str, cand: SignalCandidate
+    ) -> bool:
+        """Post a paper signal to the API and open the matching paper trade."""
+        asset_class = (
+            PAIRS[pair].asset_class.value if pair in PAIRS else "crypto"
+        )
+        signal_data = {
+            "strategy_id":      strategy["id"],
+            "strategy_version": strategy.get("version", 1),
+            "asset_class":      asset_class,
+            "pair":             pair,
+            "type":             "paper",
+            "entry_price":      cand.entry_price,
+            "sl_price":         cand.sl_price,
+            "tp_price":         cand.tp_price,
+            "planned_rr":       cand.planned_rr,
+            "session":          cand.session,
+            "market_regime":    cand.market_regime,
+            "htf_bias":         cand.htf_bias,
+            "expiry_minutes":   strategy.get("signal_expiry_minutes", 240),
+        }
+        try:
+            signal = await post_signal(signal_data)
+            signal_id = signal.get("id") if isinstance(signal, dict) else str(signal)
+            if not signal_id:
+                logger.error(f"post_signal returned no ID for {pair}")
+                return False
+        except Exception as e:
+            logger.error(f"Failed to post signal for {pair}: {e}")
+            return False
+
+        # Open paper trade in state manager
+        expiry_dt = datetime.now(timezone.utc) + timedelta(
+            minutes=strategy.get("signal_expiry_minutes", 240)
+        )
+        trade = OpenPaperTrade(
+            signal_id   = signal_id,
+            pair        = pair,
+            direction   = cand.direction,
+            entry_price = cand.entry_price,
+            sl_price    = cand.sl_price,
+            tp_price    = cand.tp_price,
+            planned_rr  = cand.planned_rr,
+            strategy_id = strategy["id"],
+            opened_at   = datetime.now(timezone.utc),
+            expiry_at   = expiry_dt,
+        )
+        await self.state.open_trade(trade)
+        return True
