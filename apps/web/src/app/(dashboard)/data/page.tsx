@@ -28,7 +28,7 @@ import { useDataCoverage } from '@/hooks/use-data-coverage';
 import { useSyncStatus } from '@/hooks/use-sync-status';
 
 // ── Pair groupings matching config/pairs.py ─────────────────────────────────
-const CRYPTO_PAIRS = ['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','AVAXUSDT','LINKUSDT','DOTUSDT'];
+const CRYPTO_PAIRS = ['BTCUSDT','BTCUSD','PAXGUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','AVAXUSDT','LINKUSDT','DOTUSDT'];
 const FOREX_PAIRS  = ['EURUSD','GBPUSD','USDJPY','AUDUSD','USDCAD','USDCHF','NZDUSD','EURGBP','EURJPY','GBPJPY'];
 const GOLD_PAIRS   = ['XAUUSD'];
 const STOCK_PAIRS  = ['SPY','QQQ','DIA','AAPL','MSFT','GOOGL','AMZN','NVDA','TSLA','META'];

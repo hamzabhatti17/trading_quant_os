@@ -44,7 +44,7 @@ const TradingChart = dynamic(
 const PAIR_GROUPS: { label: string; pairs: string[] }[] = [
   {
     label: 'Crypto',
-    pairs: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'LINKUSDT', 'DOTUSDT'],
+    pairs: ['BTCUSDT', 'BTCUSD', 'PAXGUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'LINKUSDT', 'DOTUSDT'],
   },
   { label: 'Forex', pairs: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'EURGBP', 'EURJPY', 'GBPJPY'] },
   { label: 'Gold', pairs: ['XAUUSD'] },

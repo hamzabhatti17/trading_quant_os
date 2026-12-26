@@ -145,7 +145,11 @@ async def sync_all_gold_stocks(
     timeframes: list[str] | None = None,
     years_back: int = DEFAULT_YEARS_BACK
 ) -> list[dict]:
-    target_pairs = pairs or (ALL_GOLD + ALL_STOCKS)
+    # Only pairs sourced from yfinance — MT5-fed pairs (e.g. XAUUSD) arrive via the bridge
+    target_pairs = [
+        p for p in (pairs or (ALL_GOLD + ALL_STOCKS))
+        if p in PAIRS and PAIRS[p].data_source.value == "yfinance"
+    ]
     target_tfs   = timeframes or TIMEFRAMES
     results = []
     for symbol in target_pairs:
