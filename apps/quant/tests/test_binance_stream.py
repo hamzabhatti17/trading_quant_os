@@ -117,6 +117,17 @@ async def test_failed_refill_is_retried() -> None:
         assert stream._synced and stored(fakes) == list(range(5))
 
 
+async def test_stored_forming_candle_does_not_look_stale() -> None:
+    forming = (datetime.now(timezone.utc) - START) // MINUTE
+    fakes = Fakes(available=forming)
+    stream = new_stream(fakes)
+    fakes.table[START + forming * MINUTE] = {"time": START + forming * MINUTE}
+    async with fake_client(fakes) as client:
+        await stream._fill_gaps(client)
+    assert stream._last_closed["BTCUSDT:1m"] == START + (forming - 1) * MINUTE
+    assert stream.stale_streams() == []
+
+
 async def test_stale_streams() -> None:
     stream = new_stream(Fakes(0))
     now = datetime.now(timezone.utc)
