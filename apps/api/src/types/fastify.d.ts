@@ -12,11 +12,9 @@ declare module 'fastify' {
     db: typeof db;
     redis: Redis | null;
     queues: {
-      backtest: Queue;
       healthRecalc: Queue;
       exitValidation: Queue;
       skipValidation: Queue;
-      signalExpiry: Queue;
       aiAnalysis: Queue;
       aiInsights: Queue;
       expiryWarning: Queue;

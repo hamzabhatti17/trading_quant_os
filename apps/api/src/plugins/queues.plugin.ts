@@ -30,7 +30,6 @@ const queuesPlugin: FastifyPluginAsync = async (fastify: FastifyInstance) => {
 
     // Create Queue instances
     const queues = {
-      backtest: new Queue('backtest', { connection }),
       healthRecalc: new Queue('health-recalc', {
         connection,
         defaultJobOptions: {
@@ -61,7 +60,6 @@ const queuesPlugin: FastifyPluginAsync = async (fastify: FastifyInstance) => {
           },
         },
       }),
-      signalExpiry: new Queue('signal-expiry', { connection }),
       aiAnalysis: new Queue('ai-analysis', {
         connection,
         defaultJobOptions: {
@@ -93,11 +91,9 @@ const queuesPlugin: FastifyPluginAsync = async (fastify: FastifyInstance) => {
     
     createBullBoard({
       queues: [
-        new BullMQAdapter(queues.backtest),
         new BullMQAdapter(queues.healthRecalc),
         new BullMQAdapter(queues.exitValidation),
         new BullMQAdapter(queues.skipValidation),
-        new BullMQAdapter(queues.signalExpiry),
         new BullMQAdapter(queues.aiAnalysis),
         new BullMQAdapter(queues.aiInsights),
         new BullMQAdapter(queues.expiryWarning),

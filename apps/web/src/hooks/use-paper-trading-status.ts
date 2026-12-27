@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { config } from '../lib/config';
+import { get } from '../lib/api';
 
 export interface PaperTraderRunning {
   running?: boolean;
@@ -16,6 +16,10 @@ export interface LiveFeedStatus {
   streams_live?: number;
   streams_total?: number;
   candles_stored?: number;
+  /** "PAIR:timeframe" of every stream whose newest candle is overdue. */
+  stale_streams?: string[];
+  /** Times a stream fell behind and was refilled since the engine started. */
+  repairs?: number;
   last_message_at?: string | null;
 }
 
@@ -55,15 +59,7 @@ interface RawPaperTradingStatus {
 }
 
 async function fetchPaperTradingStatus(): Promise<PaperTradingStatus> {
-  const url = `${config.QUANT_ENGINE_URL}/paper-trading/status`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) {
-    throw new Error(`Paper trading status request failed: ${res.status}`);
-  }
-  const json = (await res.json()) as RawPaperTradingStatus;
+  const json = await get<RawPaperTradingStatus>('/paper-trading/status');
   const binance: PaperTraderRunning = json.status?.binance ?? { running: false };
   const oanda: PaperTraderRunning = json.status?.oanda ?? { running: false };
   return {

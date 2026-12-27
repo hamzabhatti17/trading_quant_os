@@ -24,7 +24,7 @@ import {
   Gem,
   Play,
 } from 'lucide-react';
-import { useDataCoverage } from '@/hooks/use-data-coverage';
+import { useDataCoverage, type DataCoverageResponse, type PairCoverage } from '@/hooks/use-data-coverage';
 import { useSyncStatus } from '@/hooks/use-sync-status';
 
 // ── Pair groupings matching config/pairs.py ─────────────────────────────────
@@ -34,27 +34,38 @@ const GOLD_PAIRS   = ['XAUUSD'];
 const STOCK_PAIRS  = ['SPY','QQQ','DIA','AAPL','MSFT','GOOGL','AMZN','NVDA','TSLA','META'];
 
 const ALL_TFS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
+// Forex, gold and stocks are only synced on these, and their markets close.
 const CORE_TFS = ['1h', '4h', '1d'];
+const MAX_CLOSED_DAYS = 5; // a long weekend plus the daily sync
 
-type RowStatus = 'green' | 'orange' | 'red';
+type RowStatus = 'green' | 'orange' | 'red' | 'pending';
 
-function getPairStatus(coverage: Record<string, { count: number; latest: string | null }> | undefined): RowStatus {
-  if (!coverage) return 'red';
-  let hasData = false;
-  let allGood = true;
-  for (const tf of CORE_TFS) {
-    const tfData = coverage[tf];
-    if (!tfData || tfData.count === 0) { allGood = false; continue; }
-    hasData = true;
-    const latest = tfData.latest ? new Date(tfData.latest) : null;
-    const daysSince = latest ? (Date.now() - latest.getTime()) / 86_400_000 : 999;
-    if (tfData.count < 100 || daysSince > 2) allGood = false;
-  }
-  if (!hasData) return 'red';
+function getPairStatus(coverage: PairCoverage | undefined, live: boolean): RowStatus {
+  const rows = (live ? ALL_TFS : CORE_TFS).map((tf) => coverage?.[tf]);
+  if (rows.some((r) => r?.pending)) return 'pending';
+  if (rows.every((r) => !r || r.count === 0)) return 'red';
+  const allGood = rows.every((r) => {
+    if (!r?.latest) return false;
+    if (live) return r.stale === false;
+    return r.count >= 100 && Date.now() - new Date(r.latest).getTime() < MAX_CLOSED_DAYS * 86_400_000;
+  });
   return allGood ? 'green' : 'orange';
 }
 
+/** Open time of the newest candle on any timeframe. */
+function newestCandle(coverage: PairCoverage | undefined): string | null {
+  const times = ALL_TFS.map((tf) => coverage?.[tf]?.latest).filter((t): t is string => !!t);
+  return times.length ? times.reduce((a, b) => (a > b ? a : b)) : null;
+}
+
+/** Missing candles on all timeframes together; null where gaps are normal. */
+function totalMissing(coverage: PairCoverage | undefined): number | null {
+  const gaps = ALL_TFS.map((tf) => coverage?.[tf]?.missing).filter((m): m is number => m != null);
+  return gaps.length ? gaps.reduce((a, b) => a + b, 0) : null;
+}
+
 function StatusIcon({ status }: { status: RowStatus }) {
+  if (status === 'pending') return <Loader2 className="w-4 h-4 animate-spin text-text-secondary" />;
   if (status === 'green') return <CheckCircle2 className="w-4 h-4 text-accent-green" />;
   if (status === 'orange') return <AlertTriangle className="w-4 h-4 text-accent-orange" />;
   return <XCircle className="w-4 h-4 text-red-400" />;
@@ -90,12 +101,14 @@ function formatDate(isoStr: string | null): string {
 interface SectionProps {
   title: string;
   pairs: string[];
-  coverage: Record<string, Record<string, { count: number; earliest: string | null; latest: string | null; years_available: number }>> | undefined;
+  coverage: DataCoverageResponse['coverage'] | undefined;
   onRowClick: (pair: string) => void;
+  /** Fed by the real-time stream, so every timeframe has to be up to date. */
+  live?: boolean;
 }
 
-function SectionTable({ title, pairs, coverage, onRowClick }: SectionProps) {
-  const [open, setOpen] = useState(true);
+function SectionTable({ title, pairs, coverage, onRowClick, live = false }: SectionProps) {
+  const [open, setOpen] = useState(live);
 
   return (
     <div className="rounded-xl border border-border-default bg-bg-surface overflow-hidden mb-4">
@@ -118,20 +131,26 @@ function SectionTable({ title, pairs, coverage, onRowClick }: SectionProps) {
             <thead>
               <tr className="border-b border-border-default text-text-secondary">
                 <th className="px-5 py-2.5 text-left font-semibold w-28">Pair</th>
-                <th className="px-4 py-2.5 text-right font-semibold">1h candles</th>
-                <th className="px-4 py-2.5 text-right font-semibold">4h candles</th>
-                <th className="px-4 py-2.5 text-right font-semibold">1d candles</th>
-                <th className="px-4 py-2.5 text-left font-semibold">Earliest</th>
-                <th className="px-4 py-2.5 text-left font-semibold">Latest</th>
+                {ALL_TFS.map((tf) => (
+                  <th key={tf} className="px-3 py-2.5 text-right font-semibold">{tf}</th>
+                ))}
+                <th
+                  className="px-4 py-2.5 text-right font-semibold"
+                  title="Candles absent between the first and last stored one, all timeframes together. Can include hours when Binance itself was down."
+                >
+                  Missing
+                </th>
+                <th className="px-4 py-2.5 text-left font-semibold">First candle</th>
+                <th className="px-4 py-2.5 text-left font-semibold">Newest candle</th>
                 <th className="px-4 py-2.5 text-center font-semibold">Status</th>
               </tr>
             </thead>
             <tbody>
               {pairs.map((pair) => {
-                const pairCov = coverage?.[pair] as Record<string, { count: number; earliest: string | null; latest: string | null }> | undefined;
-                const status = getPairStatus(pairCov);
-                const earliest1h = pairCov?.['1h']?.earliest;
-                const latest1h   = pairCov?.['1h']?.latest;
+                const pairCov = coverage?.[pair];
+                const status = getPairStatus(pairCov, live);
+                const newest = newestCandle(pairCov);
+                const missing = totalMissing(pairCov);
 
                 return (
                   <tr
@@ -142,13 +161,23 @@ function SectionTable({ title, pairs, coverage, onRowClick }: SectionProps) {
                     <td className="px-5 py-2.5 font-mono font-semibold text-text-primary group-hover:text-accent-blue transition-colors">
                       {pair}
                     </td>
-                    {CORE_TFS.map((tf) => (
-                      <td key={tf} className="px-4 py-2.5 text-right tabular-nums text-text-secondary">
-                        {pairCov?.[tf]?.count != null ? formatCount(pairCov[tf].count) : <span className="text-red-400/60">—</span>}
-                      </td>
-                    ))}
-                    <td className="px-4 py-2.5 text-text-secondary">{formatDate(earliest1h ?? null)}</td>
-                    <td className="px-4 py-2.5 text-text-secondary">{formatDate(latest1h ?? null)}</td>
+                    {ALL_TFS.map((tf) => {
+                      const cell = pairCov?.[tf];
+                      return (
+                        <td
+                          key={tf}
+                          className={`px-3 py-2.5 text-right tabular-nums ${cell?.stale ? 'text-accent-orange font-semibold' : 'text-text-secondary'}`}
+                          title={cell?.latest ? `Newest ${new Date(cell.latest).toLocaleString()}` : undefined}
+                        >
+                          {cell?.pending ? '…' : cell?.count ? formatCount(cell.count) : '—'}
+                        </td>
+                      );
+                    })}
+                    <td className={`px-4 py-2.5 text-right tabular-nums ${missing ? 'text-accent-orange' : 'text-text-secondary'}`}>
+                      {missing ?? '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-text-secondary">{formatDate(pairCov?.['1h']?.earliest ?? null)}</td>
+                    <td className="px-4 py-2.5 text-text-secondary">{newest ? formatTimeAgo(newest) : '—'}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-center">
                         <StatusIcon status={status} />
@@ -283,21 +312,14 @@ export default function DataCoveragePage() {
   const coverage = coverageData?.coverage;
 
   // ── Summary cards ──────────────────────────────────────────────────────────
-  const { totalCandles, pairsSynced, pairsMissing, estimatedBytes } = useMemo(() => {
-    if (!coverage) return { totalCandles: 0, pairsSynced: 0, pairsMissing: 0, estimatedBytes: 0 };
-    const allPairs = [...CRYPTO_PAIRS, ...FOREX_PAIRS, ...GOLD_PAIRS, ...STOCK_PAIRS];
-    let total = 0;
-    let synced = 0;
-    let missing = 0;
-    for (const pair of allPairs) {
-      const pairCov = coverage[pair] as Record<string, { count: number; latest: string | null }> | undefined;
-      const count = CORE_TFS.reduce((s, tf) => s + (pairCov?.[tf]?.count ?? 0), 0);
-      total += count;
-      const status = getPairStatus(pairCov);
-      if (status === 'green') synced++;
-      else missing++;
-    }
-    return { totalCandles: total, pairsSynced: synced, pairsMissing: missing, estimatedBytes: total * 50 };
+  const { totalCandles, cryptoLive, cryptoMissing, counting } = useMemo(() => {
+    const cells = Object.values(coverage ?? {}).flatMap((pairCov) => Object.values(pairCov ?? {}));
+    return {
+      totalCandles: cells.reduce((sum, c) => sum + (c?.count ?? 0), 0),
+      cryptoLive: CRYPTO_PAIRS.filter((p) => getPairStatus(coverage?.[p], true) === 'green').length,
+      cryptoMissing: CRYPTO_PAIRS.reduce((sum, p) => sum + (totalMissing(coverage?.[p]) ?? 0), 0),
+      counting: cells.some((c) => c?.pending),
+    };
   }, [coverage]);
 
   // ── Sync status UI ─────────────────────────────────────────────────────────
@@ -355,7 +377,8 @@ export default function DataCoveragePage() {
             Data Coverage
           </h1>
           <p className="text-sm text-text-secondary mt-1">
-            OHLCV candle coverage across all 31 pairs × 3 timeframes. Trigger a sync to fill gaps.
+            Candles stored per pair and timeframe. Crypto is saved live as each candle closes, and gaps
+            are refilled automatically.
           </p>
         </div>
 
@@ -507,27 +530,27 @@ export default function DataCoveragePage() {
           icon={<Activity className="w-4 h-4 text-accent-blue" />}
           label="Total Candles"
           value={coverageLoading ? '…' : formatCount(totalCandles)}
-          sub="across all pairs"
+          sub={counting ? 'still counting…' : 'all pairs, 7 timeframes'}
         />
         <SummaryCard
           icon={<CheckCircle2 className="w-4 h-4 text-accent-green" />}
-          label="Fully Synced"
-          value={coverageLoading ? '…' : pairsSynced.toString()}
-          sub="pairs with green status"
-          accent="green"
+          label="Crypto Up To Date"
+          value={coverageLoading ? '…' : `${cryptoLive}/${CRYPTO_PAIRS.length}`}
+          sub="pairs current on every timeframe"
+          accent={cryptoLive === CRYPTO_PAIRS.length ? 'green' : 'orange'}
         />
         <SummaryCard
           icon={<AlertTriangle className="w-4 h-4 text-accent-orange" />}
-          label="Missing Data"
-          value={coverageLoading ? '…' : pairsMissing.toString()}
-          sub="pairs with red/orange"
-          accent={pairsMissing > 0 ? 'orange' : undefined}
+          label="Missing Crypto Candles"
+          value={coverageLoading ? '…' : formatCount(cryptoMissing)}
+          sub="between first and newest candle"
+          accent={cryptoMissing > 0 ? 'orange' : undefined}
         />
         <SummaryCard
           icon={<HardDrive className="w-4 h-4 text-text-secondary" />}
-          label="Est. DB Size"
-          value={coverageLoading ? '…' : formatBytes(estimatedBytes)}
-          sub="~50 bytes per candle"
+          label="Database Size"
+          value={coverageData?.database_bytes ? formatBytes(coverageData.database_bytes) : '—'}
+          sub="on disk, everything included"
         />
       </div>
 
@@ -545,7 +568,7 @@ export default function DataCoveragePage() {
         </div>
       ) : (
         <>
-          <SectionTable title="🔵  Crypto" pairs={CRYPTO_PAIRS} coverage={coverage} onRowClick={handleRowClick} />
+          <SectionTable title="🔵  Crypto" pairs={CRYPTO_PAIRS} coverage={coverage} onRowClick={handleRowClick} live />
           <SectionTable title="💱  Forex"  pairs={FOREX_PAIRS}  coverage={coverage} onRowClick={handleRowClick} />
           <SectionTable title="🥇  Gold"   pairs={GOLD_PAIRS}   coverage={coverage} onRowClick={handleRowClick} />
           <SectionTable title="📈  Stocks" pairs={STOCK_PAIRS}  coverage={coverage} onRowClick={handleRowClick} />

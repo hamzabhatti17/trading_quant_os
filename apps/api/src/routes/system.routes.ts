@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { getLogBuffer } from '../utils/log-buffer';
 import { logger } from '../utils/logger';
+import { proxyJson } from '../utils/quant-engine';
 
 import { buildHealthResponse, type HealthResponse } from './health.routes';
 
@@ -27,7 +28,12 @@ export const systemRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
     return { success: true as const, data: await buildHealthResponse(app) };
   });
 
-  // GET /api/system/queues — BullMQ queue depths
+  // GET /api/system/engine — the engine's own view of its database, Redis and scheduler
+  app.get('/system/engine', async (request, reply) =>
+    proxyJson('/health/detailed', request, reply, 'GET', 'proxy_engine_health')
+  );
+
+  // GET /api/system/queues — BullMQ queue depths and worker state
   app.get('/system/queues', async (request: FastifyRequest, reply: FastifyReply) => {
     QueuesQuery.parse(request.query ?? {});
     if (!app.queues) {
@@ -41,12 +47,12 @@ export const systemRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
     }
 
     const q = app.queues;
+    const { getWorkerStates } = await import('../workers');
+    const workers = getWorkerStates();
     const queueNames = [
-      ['backtest', q.backtest],
       ['health-recalc', q.healthRecalc],
       ['exit-validation', q.exitValidation],
       ['skip-validation', q.skipValidation],
-      ['signal-expiry', q.signalExpiry],
       ['ai-analysis', q.aiAnalysis],
       ['ai-insights', q.aiInsights],
       ['expiry-warning', q.expiryWarning],
@@ -63,7 +69,7 @@ export const systemRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
             'delayed',
             'paused',
           );
-          return { name, available: true, counts };
+          return { name, available: true, worker_running: workers[name] ?? false, counts };
         } catch (err: unknown) {
           logger.warn(
             { err, queue: name },
@@ -72,6 +78,7 @@ export const systemRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
           return {
             name,
             available: false,
+            worker_running: workers[name] ?? false,
             error: err instanceof Error ? err.message : 'unknown',
           };
         }

@@ -1,150 +1,32 @@
-import { ApiResponse } from '@quant-os/shared-types';
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 
-import { config } from '../../config';
+import { proxyJson } from '../../utils/quant-engine';
 
 /**
- * Paper trading control proxy.
- *
- * The Node API acts as a thin pass-through in front of the Python quant
- * engine's /paper-trading/* endpoints. This keeps all frontend traffic
- * on port 3001 so we don't have to expose the Python service directly to
- * the browser and we can attach internal auth headers / logging centrally.
+ * Paper trading control proxy in front of the quant engine's /paper-trading/*.
+ * The browser never talks to the engine directly. Every route needs a login;
+ * starting and stopping also needs the admin or editor role.
  */
 export const paperTradingRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  app.addHook('preHandler', app.authenticate);
+  const canControl = { preHandler: [app.requireRole('admin', 'editor')] };
+
   // POST /api/paper-trading/start
-  app.post<{ Reply: ApiResponse<unknown> }>('/start', async (request, reply) => {
-    try {
-      request.log.info(
-        { action: 'proxy_paper_trading_start' },
-        'Forwarding paper trading start to Python Quant engine'
-      );
-      const targetUrl = `${config.QUANT_ENGINE_URL}/paper-trading/start`;
-      const response = await fetch(targetUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!response.ok) {
-        const errorText = await response.text();
-        request.log.error(
-          { action: 'proxy_paper_trading_start_error', status: response.status, error: errorText },
-          'Python Quant engine returned an error during paper trading start'
-        );
-        reply.status(response.status);
-        return {
-          success: false,
-          data: null,
-          error: `Quant engine error: ${errorText}`,
-          requestId: request.id,
-        };
-      }
-      const data: unknown = await response.json();
-      const apiResponse: ApiResponse<unknown> = {
-        success: true,
-        data,
-        requestId: request.id,
-      };
-      return apiResponse;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to start paper trading';
-      request.log.error({ err: error }, 'Failed to start paper trading via proxy');
-      reply.status(502);
-      return {
-        success: false,
-        data: null,
-        error: message,
-        requestId: request.id,
-      };
-    }
+  app.post('/start', canControl, async (request, reply) => {
+    request.log.info({ action: 'paper_trading_start', userId: request.user?.id }, 'Starting paper trading');
+    return proxyJson('/paper-trading/start', request, reply, 'POST', 'proxy_paper_trading_start');
   });
 
   // POST /api/paper-trading/stop
-  app.post<{ Reply: ApiResponse<unknown> }>('/stop', async (request, reply) => {
-    try {
-      request.log.info(
-        { action: 'proxy_paper_trading_stop' },
-        'Forwarding paper trading stop to Python Quant engine'
-      );
-      const targetUrl = `${config.QUANT_ENGINE_URL}/paper-trading/stop`;
-      const response = await fetch(targetUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!response.ok) {
-        const errorText = await response.text();
-        request.log.error(
-          { action: 'proxy_paper_trading_stop_error', status: response.status, error: errorText },
-          'Python Quant engine returned an error during paper trading stop'
-        );
-        reply.status(response.status);
-        return {
-          success: false,
-          data: null,
-          error: `Quant engine error: ${errorText}`,
-          requestId: request.id,
-        };
-      }
-      const data: unknown = await response.json();
-      const apiResponse: ApiResponse<unknown> = {
-        success: true,
-        data,
-        requestId: request.id,
-      };
-      return apiResponse;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to stop paper trading';
-      request.log.error({ err: error }, 'Failed to stop paper trading via proxy');
-      reply.status(502);
-      return {
-        success: false,
-        data: null,
-        error: message,
-        requestId: request.id,
-      };
-    }
+  app.post('/stop', canControl, async (request, reply) => {
+    request.log.info({ action: 'paper_trading_stop', userId: request.user?.id }, 'Stopping paper trading');
+    return proxyJson('/paper-trading/stop', request, reply, 'POST', 'proxy_paper_trading_stop');
   });
 
   // GET /api/paper-trading/status
-  app.get<{ Reply: ApiResponse<unknown> }>('/status', async (request, reply) => {
-    try {
-      const targetUrl = `${config.QUANT_ENGINE_URL}/paper-trading/status`;
-      const response = await fetch(targetUrl, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!response.ok) {
-        const errorText = await response.text();
-        request.log.error(
-          { action: 'proxy_paper_trading_status_error', status: response.status, error: errorText },
-          'Python Quant engine returned an error during paper trading status fetch'
-        );
-        reply.status(response.status);
-        return {
-          success: false,
-          data: null,
-          error: `Quant engine error: ${errorText}`,
-          requestId: request.id,
-        };
-      }
-      const data: unknown = await response.json();
-      const apiResponse: ApiResponse<unknown> = {
-        success: true,
-        data,
-        requestId: request.id,
-      };
-      return apiResponse;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to fetch paper trading status';
-      request.log.error({ err: error }, 'Failed to get paper trading status via proxy');
-      reply.status(502);
-      return {
-        success: false,
-        data: null,
-        error: message,
-        requestId: request.id,
-      };
-    }
-  });
+  app.get('/status', async (request, reply) =>
+    proxyJson('/paper-trading/status', request, reply, 'GET', 'proxy_paper_trading_status')
+  );
 };
 
 export default paperTradingRoutes;

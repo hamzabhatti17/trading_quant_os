@@ -84,8 +84,21 @@ export async function createApp() {
   await app.register(helmet);
   await app.register(compress);
   await app.register(rateLimit, {
-    max: 100,
+    // Per client. One open dashboard page polls up to ~40 times a minute.
+    max: 300,
     timeWindow: '1 minute',
+  });
+
+  // The web and mobile clients label every request as JSON, also a POST without a
+  // body (session refresh, logout, paper trading start/stop). Fastify's own parser
+  // rejects those, so treat an empty body as no body.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (body === '') {
+      done(null, undefined);
+    } else {
+      parseJson(request, body as string, done);
+    }
   });
 
   // Register cookie plugin for HTTP-only refresh token handling

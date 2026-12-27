@@ -14,7 +14,7 @@ import {
   IPriceLine,
 } from 'lightweight-charts';
 import { BacktestTrade } from './backtest.types';
-import { config } from '@/lib/config';
+import { get } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Loader2, BarChart3, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -40,8 +40,6 @@ function toEpoch(value: string | Date | null | undefined): number | null {
   const t = d.getTime();
   return Number.isFinite(t) ? Math.floor(t / 1000) : null;
 }
-
-const baseUrl = () => config.QUANT_ENGINE_URL.replace(/\/$/, '');
 
 export function BacktestChartTab({
   trades,
@@ -76,13 +74,8 @@ export function BacktestChartTab({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    const url = `${baseUrl()}/market-data/ohlcv/${encodeURIComponent(pair)}?timeframe=${encodeURIComponent(timeframe)}&limit=500`;
-    fetch(url)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json();
-      })
-      .then((data: OhlcvResponse) => {
+    get<OhlcvResponse>(`/market-data/ohlcv/${encodeURIComponent(pair)}`, { timeframe, limit: '500' })
+      .then((data) => {
         if (cancelled) return;
         setOhlcv(data.candles || []);
       })

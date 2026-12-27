@@ -1,9 +1,11 @@
 import asyncio
+import hmac
 import time
 from contextlib import asynccontextmanager
 from typing import Callable, Any
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from apps.quant.config import settings
 from apps.quant.utils.logger import get_logger, logger
 
@@ -99,6 +101,20 @@ app.include_router(market_data.router)
 
 from apps.quant.api.routes import paper_trading  # noqa: E402
 app.include_router(paper_trading.router)
+
+# Only the API may call the engine: everything except the bare health check and
+# metrics needs the shared internal key.
+OPEN_PATHS = ("/health", "/metrics", "/metrics/")
+
+
+@app.middleware("http")
+async def require_internal_key(request: Request, call_next: Callable[[Request], Any]) -> Response:
+    if request.method != "OPTIONS" and request.url.path not in OPEN_PATHS:
+        sent = request.headers.get("x-internal-key", "")
+        if not hmac.compare_digest(sent.encode(), settings.INTERNAL_API_KEY.encode()):
+            return JSONResponse(status_code=401, content={"detail": "Internal key required"})
+    return await call_next(request)
+
 
 # Request-response logging middleware with strategy and currency pair context tracking
 @app.middleware("http")

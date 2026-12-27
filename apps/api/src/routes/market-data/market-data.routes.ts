@@ -1,10 +1,8 @@
 import { ApiResponse } from '@quant-os/shared-types';
-import { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
-import { config } from '../../config';
-
-const QUANT_TIMEOUT_MS = 30_000;
+import { proxyJson } from '../../utils/quant-engine';
 
 const SyncBody = z
   .object({
@@ -33,80 +31,6 @@ const CoverageQuery = z.object({
 });
 
 type CoverageQueryType = z.infer<typeof CoverageQuery>;
-
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit = {},
-  timeoutMs: number = QUANT_TIMEOUT_MS
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function readJsonOrText(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-async function proxyJson(
-  targetUrl: string,
-  request: FastifyRequest,
-  reply: FastifyReply,
-  init: RequestInit,
-  action: string
-): Promise<ApiResponse<unknown>> {
-  try {
-    const response = await fetchWithTimeout(targetUrl, init);
-    const payload = await readJsonOrText(response);
-
-    if (!response.ok) {
-      request.log.warn(
-        { action: `${action}_error`, status: response.status, body: payload },
-        'Quant engine returned a non-OK response'
-      );
-      reply.status(response.status);
-      return {
-        success: false,
-        data: null,
-        error:
-          typeof payload === 'string'
-            ? payload
-            : (payload as { detail?: string } | null)?.detail ??
-              `Quant engine error: HTTP ${response.status}`,
-        requestId: request.id,
-      };
-    }
-
-    return {
-      success: true,
-      data: payload,
-      requestId: request.id,
-    };
-  } catch (error: unknown) {
-    const isAbort = error instanceof Error && error.name === 'AbortError';
-    const message = isAbort
-      ? `Quant engine request timed out after ${QUANT_TIMEOUT_MS}ms`
-      : error instanceof Error ? error.message : 'Failed to reach quant engine';
-    request.log.error({ err: error, action: `${action}_failure` }, message);
-    reply.status(isAbort ? 504 : 502);
-    return {
-      success: false,
-      data: null,
-      error: message,
-      requestId: request.id,
-    };
-  }
-}
 
 function buildQueryString(params: Record<string, string | number | undefined>): string {
   const entries = Object.entries(params).filter(
@@ -172,34 +96,14 @@ export const marketDataRoutes: FastifyPluginAsync = async (app: FastifyInstance)
         'Forwarding sync trigger to quant engine',
       );
 
-      const targetUrl = `${config.QUANT_ENGINE_URL}/market-data/sync${qs}`;
-      return proxyJson(
-        targetUrl,
-        request,
-        reply,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        },
-        'proxy_market_data_sync',
-      );
+      return proxyJson(`/market-data/sync${qs}`, request, reply, 'POST', 'proxy_market_data_sync');
     },
   );
 
   // GET /api/market-data/sync/status → engine /market-data/sync/status
-  app.get('/sync/status', async (request, reply) => {
-    const targetUrl = `${config.QUANT_ENGINE_URL}/market-data/sync/status`;
-    return proxyJson(
-      targetUrl,
-      request,
-      reply,
-      {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-      },
-      'proxy_market_data_sync_status',
-    );
-  });
+  app.get('/sync/status', async (request, reply) =>
+    proxyJson('/market-data/sync/status', request, reply, 'GET', 'proxy_market_data_sync_status'),
+  );
 
   // GET /api/market-data/coverage → engine /market-data/coverage
   // Optional passthrough query: ?pairs=BTCUSDT,ETHUSDT&timeframes=1h,1d
@@ -211,17 +115,7 @@ export const marketDataRoutes: FastifyPluginAsync = async (app: FastifyInstance)
         pairs: query.pairs,
         timeframes: query.timeframes,
       });
-      const targetUrl = `${config.QUANT_ENGINE_URL}/market-data/coverage${qs}`;
-      return proxyJson(
-        targetUrl,
-        request,
-        reply,
-        {
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-        },
-        'proxy_market_data_coverage',
-      );
+      return proxyJson(`/market-data/coverage${qs}`, request, reply, 'GET', 'proxy_market_data_coverage');
     },
   );
 
@@ -244,17 +138,8 @@ export const marketDataRoutes: FastifyPluginAsync = async (app: FastifyInstance)
       to_date: query.to_date,
       limit: query.limit,
     });
-    const targetUrl = `${config.QUANT_ENGINE_URL}/market-data/ohlcv/${encodeURIComponent(symbol)}${qs}`;
-    return proxyJson(
-      targetUrl,
-      request,
-      reply,
-      {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-      },
-      'proxy_market_data_ohlcv',
-    );
+    const path = `/market-data/ohlcv/${encodeURIComponent(symbol)}${qs}`;
+    return proxyJson(path, request, reply, 'GET', 'proxy_market_data_ohlcv');
   });
 };
 

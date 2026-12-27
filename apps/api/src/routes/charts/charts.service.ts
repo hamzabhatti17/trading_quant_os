@@ -6,6 +6,7 @@ import Redis from 'ioredis';
 import { config } from '../../config';
 import { db } from '../../db/client';
 import { signals } from '../../db/schema';
+import { engineAuthHeaders } from '../../utils/quant-engine';
 import { AppError, ErrorCode } from '../../utils/typed-errors';
 import { mapSignalFromDb } from '../signals/signals.service';
 
@@ -110,6 +111,7 @@ export class ChartsService {
     let resp: Response;
     try {
       resp = await fetch(url.toString(), {
+        headers: engineAuthHeaders(),
         signal: AbortSignal.timeout(QUANT_FETCH_TIMEOUT_MS),
       });
     } catch (err) {
