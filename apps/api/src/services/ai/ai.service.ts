@@ -6,6 +6,7 @@ import { config } from '../../config';
 import * as schema from '../../db/schema';
 import { aiInsights, signalExitAnalysis, signals, strategies, strategyHealth } from '../../db/schema';
 import { logger } from '../../utils/logger';
+import { NewsAssessment, newsService } from '../news/news.service';
 import { AppError, ErrorCode } from '../../utils/typed-errors';
 import { aiAnalysisCounter, aiAnalysisDurationHistogram } from '../../utils/metrics';
 
@@ -56,6 +57,33 @@ interface RegisteredProvider {
   provider: IAIProvider;
   isFailed: boolean;
   lastFailureTime: number;
+}
+
+/** Confidence ceiling while a high-impact release is on top of the trade. */
+const UNSAFE_NEWS_CONFIDENCE_CAP = 35;
+
+/**
+ * Put the news verdict on the review, whatever the model wrote: the summary
+ * always states it, and an unsafe verdict caps confidence and turns a "take"
+ * into "wait".
+ */
+export function applyNewsVerdict(
+  result: SignalAnalysisResult,
+  news: NewsAssessment | null
+): SignalAnalysisResult {
+  if (!news || result.confidence === 0) return result;
+  const out: SignalAnalysisResult = {
+    ...result,
+    summary: `News check: ${news.verdict} ${result.summary}`.trim(),
+  };
+  if (!news.safe) {
+    out.confidence = Math.min(result.confidence, UNSAFE_NEWS_CONFIDENCE_CAP);
+    out.recommendation = result.recommendation === 'take' ? 'wait' : result.recommendation;
+    out.risk_factors = [news.verdict, ...result.risk_factors];
+  } else if (news.level === 'medium') {
+    out.risk_factors = [news.verdict, ...result.risk_factors];
+  }
+  return out;
 }
 
 export class AIService {
@@ -184,6 +212,14 @@ export class AIService {
       .orderBy(desc(strategyHealth.calculated_at))
       .limit(1);
 
+    // 3b. Live news around the signal (never blocks the review if a feed is down)
+    let news: NewsAssessment | null = null;
+    try {
+      news = await newsService.assess(signalRow.pair, signalRow.triggered_at ?? new Date());
+    } catch (err) {
+      logger.warn({ err, signalId }, 'News assessment unavailable for AI review');
+    }
+
     // 4. Build context
     const context: SignalAnalysisContext = {
       strategy: {
@@ -207,9 +243,25 @@ export class AIService {
         current_price: parseFloat(signalRow.entry_price), // best proxy at signal time
         market_regime: signalRow.market_regime ?? 'unknown',
         htf_bias: signalRow.htf_bias ?? 'unknown',
-        news_impact_level: signalRow.news_impact_level ?? 'none',
+        news_impact_level: news?.level ?? signalRow.news_impact_level ?? 'none',
         atr: null,
       },
+      ...(news
+        ? {
+            news: {
+              level: news.level,
+              safe: news.safe,
+              verdict: news.verdict,
+              scheduled_events: news.events.map((e) => ({
+                title: e.title,
+                currency: e.currency,
+                time: e.time,
+                impact: e.impact,
+              })),
+              recent_headlines: news.headlines.map((h) => h.title),
+            },
+          }
+        : {}),
       health: {
         recent_wr: healthRow ? parseFloat(healthRow.live_wr ?? '0') : 0,
         recent_pf: healthRow ? parseFloat(healthRow.profit_factor ?? '0') : 0,
@@ -235,7 +287,7 @@ export class AIService {
       const startTime = Date.now();
       try {
         logger.info({ provider: entry.name, signalId }, 'Attempting AI signal analysis');
-        const result = await entry.provider.analyzeSignal(context);
+        const result = applyNewsVerdict(await entry.provider.analyzeSignal(context), news);
 
         // Reset failure status on success
         entry.isFailed = false;
@@ -251,6 +303,7 @@ export class AIService {
           .set({
             ai_confidence: result.confidence.toString(),
             ai_market_summary: result.summary,
+            ...(news ? { news_impact_level: news.level } : {}),
           })
           .where(eq(signals.id, signalId));
 

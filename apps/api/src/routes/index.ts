@@ -4,6 +4,7 @@ import { authRoutes } from './auth/auth.routes';
 import { aiRoutes } from './ai/ai.routes';
 import { backtestRoutes } from './backtest/backtest.routes';
 import { chartsRoutes } from './charts/charts.routes';
+import { newsRoutes } from './news/news.routes';
 import { devicesRoutes } from './devices/devices.routes';
 import { healthRoutes } from './health.routes';
 import { marketDataIngestRoutes } from './market-data/market-data-ingest.routes';
@@ -29,6 +30,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(backtestRoutes, { prefix: '/backtest' });
   await app.register(chartsRoutes, { prefix: '/charts' });
   await app.register(aiRoutes, { prefix: '/ai' });
+  // Economic calendar, crypto headlines and the per-pair news verdict
+  await app.register(newsRoutes, { prefix: '/news' });
   await app.register(devicesRoutes, { prefix: '/devices' });
   await app.register(adminUsersRoutes, { prefix: '/admin/users' });
   // Paper trading control proxy (forwards to Python quant engine)

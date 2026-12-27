@@ -15,6 +15,7 @@ import {
   LogOut,
   Database,
   CandlestickChart,
+  Newspaper,
   Settings,
 } from 'lucide-react';
 import { useRole } from '@/hooks/use-role';
@@ -136,6 +137,7 @@ export default function DashboardLayout({
         { name: 'Strategies', href: '/strategies', icon: Layers, badgeKey: 'strategies' },
         { name: 'Signals', href: '/signals', icon: Zap, badgeKey: 'signals' },
         { name: 'Charts', href: '/charts', icon: CandlestickChart },
+        { name: 'News', href: '/news', icon: Newspaper },
         { name: 'Backtesting', href: '/backtesting', icon: FlaskConical },
         { name: 'Analytics', href: '/analytics', icon: BarChart3 },
         { name: 'Data', href: '/data', icon: Database, orangeDot: hasMissingData },

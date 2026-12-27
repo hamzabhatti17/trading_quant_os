@@ -21,8 +21,10 @@ export const systemRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
   app.addHook('preHandler', app.authenticate);
 
   // GET /api/system/health — alias for /api/health but authenticated
-  app.get<{ Reply: HealthResponse }>('/system/health', async (_request) => {
-    return buildHealthResponse(app);
+  // Wrapped in the standard envelope: the dashboard's API client unwraps
+  // `data`, so the bare object made every service read as down.
+  app.get<{ Reply: { success: true; data: HealthResponse } }>('/system/health', async (_request) => {
+    return { success: true as const, data: await buildHealthResponse(app) };
   });
 
   // GET /api/system/queues — BullMQ queue depths

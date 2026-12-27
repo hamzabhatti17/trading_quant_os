@@ -9,6 +9,16 @@ export interface PaperTraderRunning {
   [key: string]: unknown;
 }
 
+/** The real-time candle feed. It runs (and saves candles) whether or not a trader is running. */
+export interface LiveFeedStatus {
+  enabled?: boolean;
+  connected?: boolean;
+  streams_live?: number;
+  streams_total?: number;
+  candles_stored?: number;
+  last_message_at?: string | null;
+}
+
 export interface OpenPaperTrade {
   pair: string;
   direction: 'long' | 'short';
@@ -32,12 +42,13 @@ export interface PaperTradingStatus {
   oanda: PaperTraderRunning;
   open_trades: OpenPaperTrade[];
   running: boolean;
+  feed: LiveFeedStatus | null;
 }
 
 interface RawPaperTradingStatus {
   status?: {
     running?: boolean;
-    binance?: PaperTraderRunning;
+    binance?: PaperTraderRunning & { stream?: LiveFeedStatus };
     oanda?: PaperTraderRunning;
   };
   open_trades?: OpenPaperTrade[];
@@ -60,6 +71,7 @@ async function fetchPaperTradingStatus(): Promise<PaperTradingStatus> {
     oanda,
     open_trades: json.open_trades ?? [],
     running: Boolean(json.status?.running ?? (binance.running || oanda.running)),
+    feed: json.status?.binance?.stream ?? null,
   };
 }
 

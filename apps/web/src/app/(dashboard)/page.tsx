@@ -859,7 +859,9 @@ export default function OverviewPage() {
                 <CardDescription className="text-xs text-text-secondary">
                   {paperStatus?.running
                     ? `${paperStatus.open_trades.length} active paper trade${paperStatus.open_trades.length === 1 ? '' : 's'}`
-                    : 'Paper trading engine is stopped'}
+                    : paperStatus?.feed?.connected
+                      ? 'No strategy is forward testing right now. The live data feed is on and saving candles.'
+                      : 'Paper trading engine is stopped'}
                 </CardDescription>
               </div>
               {!isViewer && (
@@ -894,12 +896,21 @@ export default function OverviewPage() {
                 {/* Connection dots */}
                 <div className="flex gap-6 lg:gap-8 flex-shrink-0">
                   <ConnectionDot
-                    label="Binance"
+                    label="Live data feed"
+                    connected={Boolean(paperStatus?.feed?.connected)}
+                    note={
+                      paperStatus?.feed?.connected
+                        ? `${paperStatus.feed.streams_live ?? 0}/${paperStatus.feed.streams_total ?? 0} streams`
+                        : undefined
+                    }
+                  />
+                  <ConnectionDot
+                    label="Binance trader"
                     connected={Boolean(paperStatus?.binance?.connected)}
                     pairs={paperStatus?.binance?.pairs}
                   />
                   <ConnectionDot
-                    label="OANDA"
+                    label="OANDA trader"
                     connected={Boolean(paperStatus?.oanda?.connected)}
                     pairs={paperStatus?.oanda?.pairs}
                   />
@@ -1033,10 +1044,12 @@ function ConnectionDot({
   label,
   connected,
   pairs,
+  note,
 }: {
   label: string;
   connected: boolean;
   pairs?: string[];
+  note?: string;
 }) {
   return (
     <div className="flex items-start gap-2.5">
@@ -1053,7 +1066,8 @@ function ConnectionDot({
       <div>
         <div className="text-xs font-bold text-text-primary">{label}</div>
         <div className="text-[10px] text-text-secondary">
-          {connected ? 'Connected' : 'Disconnected'}
+          {connected ? 'Connected' : label.endsWith('trader') ? 'Not running' : 'Disconnected'}
+          {note && <span className="ml-1 text-text-secondary/70">· {note}</span>}
           {pairs && pairs.length > 0 && (
             <span className="ml-1 text-text-secondary/70">· {pairs.length} pairs</span>
           )}
