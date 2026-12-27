@@ -6,6 +6,9 @@ pair on every configured timeframe and writes each candle to market_data the
 moment it closes. On every (re)connect the gap since the last stored candle is
 filled over REST, so a restart or a dropped connection leaves no hole.
 
+It also repairs itself while connected: a feed that goes silent is reconnected,
+and a stream that misses a candle, or fails to save one, is refilled over REST.
+
 Everything else (charts, scanner, forward-test traders, backtests) reads
 market_data, so this is the only live Binance connection the engine needs.
 Public market data only — no API key.
@@ -22,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import websockets
@@ -30,9 +33,14 @@ from loguru import logger
 
 from apps.quant.config.pairs import PAIRS, DataSource, get_pairs_by_source
 from apps.quant.data.storage import get_latest_ohlcv, store_ohlcv_batch
+from apps.quant.strategies.live_eval import TIMEFRAME_DELTA
 
 RECONNECT_DELAYS = [1, 2, 4, 8, 16, 32, 60]
 REST_PAGE = 1000
+SILENCE_SECONDS = 60  # dozens of streams send several messages a second; a silent minute is a dead feed
+CHECK_SECONDS = 15    # how often to look for streams that fell behind
+STALE_GRACE = timedelta(seconds=60)
+STORE_TIMEOUT = 30
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -69,6 +77,7 @@ class BinanceCandleStream:
         self._reconnects = 0
         self._stored = 0
         self._gap_filled = 0
+        self._repairs = 0  # times a stream fell behind while connected and was refilled
         self._last_message_at: datetime | None = None
         self._last_closed: dict[str, datetime] = {}
         # (pair, timeframe) streams whose history is contiguous up to now. Live
@@ -114,33 +123,39 @@ class BinanceCandleStream:
     async def _run(self) -> None:
         attempt = 0
         while self._running:
-            gap_task: asyncio.Task | None = None
+            helpers: list[asyncio.Task] = []
             try:
                 async with websockets.connect(
                     self._url(), ping_interval=20, ping_timeout=20, close_timeout=5, max_size=None
                 ) as ws:
                     self._connected = True
                     self._synced.clear()
-                    attempt = 0
                     logger.info("Binance candle stream connected")
-                    # Live candles are already arriving while the gap is filled.
-                    gap_task = asyncio.create_task(self._fill_gaps())
-                    async for raw in ws:
-                        if not self._running:
-                            break
+                    # Saving happens beside reading: a slow database must not stop
+                    # us from answering pings, or Binance drops the connection.
+                    inbox: asyncio.Queue[dict] = asyncio.Queue()
+                    helpers = [
+                        asyncio.create_task(self._save_closed(inbox)),
+                        asyncio.create_task(self._keep_synced()),
+                    ]
+                    while self._running:
+                        raw = await asyncio.wait_for(ws.recv(), SILENCE_SECONDS)
+                        attempt = 0
                         try:
-                            await self._handle(json.loads(raw))
+                            self._receive(json.loads(raw), inbox)
                         except Exception as exc:
-                            logger.error(f"Binance stream: bad message ({exc})")
+                            logger.error(f"Binance stream: bad message ({exc!r})")
             except asyncio.CancelledError:
                 raise
+            except asyncio.TimeoutError:
+                logger.error(f"Binance candle stream silent for {SILENCE_SECONDS}s or not answering, reconnecting")
             except Exception as exc:
                 if self._running:
                     logger.warning(f"Binance candle stream disconnected: {exc}")
             finally:
                 self._connected = False
-                if gap_task and not gap_task.done():
-                    gap_task.cancel()
+                for task in helpers:
+                    task.cancel()
 
             if not self._running:
                 break
@@ -149,43 +164,94 @@ class BinanceCandleStream:
             self._reconnects += 1
             await asyncio.sleep(delay)
 
-    async def _handle(self, msg: dict) -> None:
-        data = msg.get("data", msg)
-        kline = data.get("k")
-        if not kline:
-            return
-        pair = self._symbol_to_pair.get(str(kline.get("s", "")).upper())
+    def _receive(self, msg: dict, inbox: asyncio.Queue[dict]) -> None:
+        """Note the price and queue the candle for saving if it has closed."""
+        kline = msg.get("data", msg).get("k")
+        pair = self._symbol_to_pair.get(str(kline.get("s", "")).upper()) if kline else None
         if pair is None:
             return
-
         self._last_message_at = datetime.now(timezone.utc)
         self._last_price[pair] = float(kline["c"])
-        if not kline.get("x"):
-            return  # candle still forming
+        if kline.get("x"):
+            inbox.put_nowait(kline)
 
-        tf = kline["i"]
+    async def _save_closed(self, inbox: asyncio.Queue[dict]) -> None:
+        while True:
+            kline = await inbox.get()
+            try:
+                await self._save(kline)
+            except Exception as exc:
+                logger.error(f"Binance stream: could not process a candle ({exc!r})")
+
+    async def _save(self, kline: dict) -> None:
+        pair, tf = self._symbol_to_pair[kline["s"].upper()], kline["i"]
         if (pair, tf) not in self._synced:
             return  # the gap fill will pick this candle up
         candle = _kline_to_candle(kline["t"], kline["o"], kline["h"], kline["l"], kline["c"], kline["v"])
-        await store_ohlcv_batch([candle], pair, tf, overwrite=True)
-        self._stored += 1
-        self._last_closed[f"{pair}:{tf}"] = candle["time"]
 
-    # ── REST gap fill ────────────────────────────────────────────────────────
-
-    async def _fill_gaps(self) -> None:
+        last = self._last_closed.get(f"{pair}:{tf}")
+        if last and candle["time"] > last + TIMEFRAME_DELTA[tf]:
+            # A candle in between never arrived. Storing this one would hide the hole.
+            self._fall_behind(pair, tf, "missed a candle")
+            return
         try:
-            async with httpx.AsyncClient(base_url=self.rest_base, timeout=20) as client:
-                for symbol, pair in self._symbol_to_pair.items():
-                    for tf in self.timeframes:
-                        try:
-                            self._gap_filled += await self._fill_gap(client, symbol, pair, tf)
-                        except Exception as exc:
-                            logger.warning(f"Binance gap fill failed for {pair} {tf}: {exc}")
-                        await asyncio.sleep(0.1)
-            logger.info(f"Binance gap fill done — {self._gap_filled} candles added so far")
-        except asyncio.CancelledError:
-            pass
+            await asyncio.wait_for(store_ohlcv_batch([candle], pair, tf, overwrite=True), STORE_TIMEOUT)
+        except Exception as exc:
+            self._fall_behind(pair, tf, f"could not save a candle ({exc!r})")
+            return
+        self._stored += 1
+        self._mark_closed(pair, tf, candle["time"])
+
+    def _mark_closed(self, pair: str, tf: str, opened_at: datetime) -> None:
+        key = f"{pair}:{tf}"
+        self._last_closed[key] = max(opened_at, self._last_closed.get(key, opened_at))
+
+    # ── Watchdog and REST gap fill ───────────────────────────────────────────
+
+    def _fall_behind(self, pair: str, tf: str, reason: str) -> None:
+        """Stop storing live candles for a stream until its history is complete again."""
+        self._synced.discard((pair, tf))
+        self._repairs += 1
+        logger.warning(f"Binance stream {pair} {tf} {reason}, refilling")
+
+    def stale_streams(self) -> list[str]:
+        """Streams whose newest stored candle is older than it should be by now."""
+        now = datetime.now(timezone.utc)
+        stale = []
+        for pair in self.pairs:
+            for tf in self.timeframes:
+                last = self._last_closed.get(f"{pair}:{tf}")
+                # A candle opened at T closes at T+step, the next one at T+2*step.
+                if last is None or now > last + 2 * TIMEFRAME_DELTA[tf] + STALE_GRACE:
+                    stale.append(f"{pair}:{tf}")
+        return stale
+
+    async def _keep_synced(self) -> None:
+        """Fill every stream on connect, then keep refilling any that falls behind."""
+        first = True
+        async with httpx.AsyncClient(base_url=self.rest_base, timeout=20) as client:
+            while True:
+                for name in self.stale_streams():
+                    pair, tf = name.split(":")
+                    if (pair, tf) in self._synced:
+                        self._fall_behind(pair, tf, "received no new candle in time")
+                await self._fill_gaps(client)
+                if first:
+                    logger.info(f"Binance gap fill done — {self._gap_filled} candles added so far")
+                    first = False
+                await asyncio.sleep(CHECK_SECONDS)
+
+    async def _fill_gaps(self, client: httpx.AsyncClient) -> None:
+        for symbol, pair in self._symbol_to_pair.items():
+            for tf in self.timeframes:
+                if (pair, tf) in self._synced:
+                    continue
+                try:
+                    self._gap_filled += await self._fill_gap(client, symbol, pair, tf)
+                except Exception as exc:
+                    self._synced.discard((pair, tf))  # retried on the next check
+                    logger.warning(f"Binance gap fill failed for {pair} {tf}: {exc!r}")
+                await asyncio.sleep(0.1)
 
     async def _fill_gap(self, client: httpx.AsyncClient, symbol: str, pair: str, tf: str) -> int:
         """Fetch every closed candle after the newest stored one, then go live."""
@@ -230,7 +296,7 @@ class BinanceCandleStream:
         if closed:
             candles = [_kline_to_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in closed]
             await store_ohlcv_batch(candles, pair, tf, overwrite=True)
-            self._last_closed[f"{pair}:{tf}"] = candles[-1]["time"]
+            self._mark_closed(pair, tf, candles[-1]["time"])
         return rows, len(fresh), (int(fresh[-1][0]) if fresh else None)
 
     # ── One-off repair ───────────────────────────────────────────────────────
@@ -273,6 +339,8 @@ class BinanceCandleStream:
             "gap_filled": self._gap_filled,
             "streams_live": len(self._synced),
             "streams_total": len(self.pairs) * len(self.timeframes),
+            "stale_streams": self.stale_streams() if self.enabled else [],
+            "repairs": self._repairs,
             "last_message_at": self._last_message_at.isoformat() if self._last_message_at else None,
             "last_price": dict(self._last_price),
             "last_closed": {k: v.isoformat() for k, v in sorted(self._last_closed.items())},

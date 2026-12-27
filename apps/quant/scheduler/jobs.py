@@ -209,17 +209,20 @@ async def initial_backfill_check():
     """
     logger.info("Running initial backfill check...")
     try:
-        from apps.quant.data.storage import get_data_coverage
+        from apps.quant.data import coverage
         from apps.quant.config.pairs import ALL_PAIRS, TIMEFRAMES
-        from apps.quant.utils.db import get_session
+
+        # Fills the cache behind the Data page at the same time.
+        counting = coverage.count_in_background()
+        if counting:
+            await counting
 
         sparse_pairs: list[str] = []
-        async with get_session() as db:
-            for symbol in ALL_PAIRS:
-                for tf in TIMEFRAMES:
-                    info = await get_data_coverage(symbol, tf, db)
-                    if info["count"] < 100:
-                        sparse_pairs.append(f"{symbol}/{tf} ({info['count']} candles)")
+        for symbol in ALL_PAIRS:
+            for tf in TIMEFRAMES:
+                info = await coverage.count_stream(symbol, tf)
+                if info["count"] < 100:
+                    sparse_pairs.append(f"{symbol}/{tf} ({info['count']} candles)")
 
         if sparse_pairs:
             logger.warning(

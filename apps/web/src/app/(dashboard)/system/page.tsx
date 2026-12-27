@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, get } from '@/lib/api';
-import { config } from '@/lib/config';
 import { usePaperTradingStatus } from '@/hooks/use-paper-trading-status';
 import {
   Activity,
@@ -62,6 +61,7 @@ interface QueueCount {
 interface QueueDepth {
   name: string;
   available: boolean;
+  worker_running: boolean;
   counts?: QueueCount;
   error?: string;
 }
@@ -223,11 +223,7 @@ function useLogs(refetchMs = 5_000) {
 function useEngineHealth(refetchMs = 10_000) {
   return useQuery<EngineHealth, Error>({
     queryKey: ['system-engine-health'],
-    queryFn: async () => {
-      const res = await fetch(`${config.QUANT_ENGINE_URL}/health/detailed`);
-      if (!res.ok) throw new Error(`Engine health request failed: ${res.status}`);
-      return (await res.json()) as EngineHealth;
-    },
+    queryFn: () => get<EngineHealth>('/system/engine'),
     refetchInterval: refetchMs,
     staleTime: refetchMs / 2,
     retry: 0,
@@ -256,6 +252,7 @@ export default function SystemHealthPage() {
   const h = health.data;
   const paperData = paper.data;
   const feed = paperData?.feed ?? null;
+  const staleStreams = feed?.stale_streams ?? [];
   const engineDbOk = !!engine.data?.db && !!engine.data?.redis;
 
   // Aggregate queue totals
@@ -346,7 +343,7 @@ export default function SystemHealthPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           icon={<Activity className="w-4 h-4 text-accent-blue" />}
-          label="Uptime"
+          label="Environment"
           value={h ? `${h.env}` : '—'}
           sub={h?.timestamp ? `as of ${formatTimestamp(h.timestamp)}` : undefined}
         />
@@ -397,7 +394,7 @@ export default function SystemHealthPage() {
               icon={<Database className="w-4 h-4" />}
               name="API Server"
               description="Node.js Fastify process running this dashboard"
-              ok={true}
+              ok={!!h && !health.isError}
               detail={`v${h?.version ?? '—'}`}
             />
             <ServiceRow
@@ -410,7 +407,7 @@ export default function SystemHealthPage() {
             <ServiceRow
               icon={<HardDrive className="w-4 h-4" />}
               name="Redis Cache & Queues"
-              description="Caching + BullMQ job broker (Upstash)"
+              description="Caching + BullMQ job broker"
               ok={!!h?.services.redis.connected}
               detail={formatLatency(h?.services.redis.latency_ms ?? null)}
             />
@@ -424,7 +421,7 @@ export default function SystemHealthPage() {
             <ServiceRow
               icon={<Cpu className="w-4 h-4" />}
               name="Quant Engine DB"
-              description="Postgres + Redis (queried via /health/detailed)"
+              description="The engine's own connection to Postgres and Redis"
               ok={engineDbOk}
               detail={
                 engine.isLoading
@@ -438,13 +435,17 @@ export default function SystemHealthPage() {
               icon={<Activity className="w-4 h-4" />}
               name="Live Data Feed"
               description="Real-time Binance candles, saved to the database as they close"
-              ok={!!feed?.connected}
+              ok={!paper.isError && !!feed?.connected && staleStreams.length === 0}
               detail={
                 paper.isLoading
                   ? '…'
-                  : feed
-                    ? `${feed.streams_live ?? 0}/${feed.streams_total ?? 0} streams`
-                    : 'no feed'
+                  : !feed || paper.isError
+                    ? 'no feed'
+                    : (feed.streams_live ?? 0) < (feed.streams_total ?? 0)
+                      ? `catching up · ${feed.streams_live ?? 0}/${feed.streams_total ?? 0} streams`
+                      : staleStreams.length > 0
+                      ?`${staleStreams.length} streams behind: ${staleStreams.slice(0, 3).join(', ')}`
+                      : `${feed.streams_live ?? 0}/${feed.streams_total ?? 0} streams`
               }
             />
             <ServiceRow
@@ -496,7 +497,6 @@ export default function SystemHealthPage() {
                 label="AI Provider"
                 value={`${h.services.ai.provider}${h.services.ai.enabled ? '' : ' (disabled)'}`}
               />
-              <EnvRow label="Port" value="4000" />
               <hr className="border-border-default/50" />
               <p className="text-[10px] uppercase tracking-wider text-text-secondary font-semibold">
                 Data Sources
@@ -562,6 +562,7 @@ export default function SystemHealthPage() {
                   <thead>
                     <tr className="border-b border-border-default text-text-secondary">
                       <th className="px-4 py-2 text-left font-semibold">Queue</th>
+                      <th className="px-2 py-2 text-left font-semibold">Worker</th>
                       <th className="px-2 py-2 text-right font-semibold">Wait</th>
                       <th className="px-2 py-2 text-right font-semibold">Active</th>
                       <th className="px-2 py-2 text-right font-semibold">Delayed</th>
@@ -577,6 +578,9 @@ export default function SystemHealthPage() {
                       >
                         <td className="px-4 py-2 font-mono font-semibold text-text-primary">
                           {q.name}
+                        </td>
+                        <td className={cn('px-2 py-2', q.worker_running ? 'text-accent-green' : 'text-red-400 font-semibold')}>
+                          {q.worker_running ? 'running' : 'stopped'}
                         </td>
                         {q.counts ? (
                           <>

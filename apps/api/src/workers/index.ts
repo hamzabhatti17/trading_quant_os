@@ -195,6 +195,21 @@ export async function startWorkers() {
   logger.info('BullMQ workers successfully started');
 }
 
+/** Whether the worker of each queue is running in this process. */
+export function getWorkerStates(): Record<string, boolean> {
+  const workers = {
+    'health-recalc': healthRecalcWorker,
+    'exit-validation': exitValidationWorker,
+    'skip-validation': skipValidationWorker,
+    'ai-analysis': aiAnalysisWorker,
+    'ai-insights': aiInsightsWorker,
+    'expiry-warning': expiryWarningWorker,
+  };
+  return Object.fromEntries(
+    Object.entries(workers).map(([name, worker]) => [name, worker?.isRunning() ?? false])
+  );
+}
+
 export async function stopWorkers() {
   logger.info('Stopping BullMQ workers...');
 

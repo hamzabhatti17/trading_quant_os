@@ -30,7 +30,12 @@ const ParamsWithId = z.object({
 const SignalStatsQueryParams = z.object({
   strategy_id: z.string().uuid().optional(),
   pair: z.string().optional(),
-  type: z.nativeEnum(SignalType).optional(),
+  // One type or a comma-separated list; the Analytics page sends "live,paper".
+  type: z
+    .string()
+    .transform((value) => value.split(',').map((t) => t.trim()).filter(Boolean))
+    .pipe(z.array(z.nativeEnum(SignalType)).min(1))
+    .optional(),
   days: z.union([z.coerce.number(), z.string()]).optional().default('all'),
 });
 

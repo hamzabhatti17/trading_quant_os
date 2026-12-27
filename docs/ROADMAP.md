@@ -1,0 +1,89 @@
+# Quant OS roadmap
+
+Source: `quant-os-must-have-features.md`, checked against the code and the live server on 2026-12-28.
+Focus: crypto, BTCUSDT first. Nothing places real orders until Phase 6.
+
+## What is actually wrong today
+
+| Symptom | Cause (confirmed) | Fix |
+|---|---|---|
+| System page: Quant Engine DB, Live Data Feed, Paper Trader "DOWN" | `NEXT_PUBLIC_QUANT_ENGINE_URL` is not set on the server, so the live site calls `http://localhost:8000` on the visitor's own PC. The services themselves are up. | Proxy these calls through the API; remove browser-to-engine calls |
+| "Connection: RECONNECTING" | nginx's API block does not forward the `Upgrade` header, so WebSocket gets 400 (the API itself answers 101) | Two nginx lines, plus client fallback to polling |
+| Analytics errors | Page sends `type=live,paper`; `/api/signals/stats` compares it as one enum value | Accept a comma-separated list |
+| Data page shows 973K candles; the database has 38.9M | Page only asks for 1h/4h/1d and its text says "31 pairs x 3 timeframes" | Show all 7 timeframes, last candle age and gaps |
+| Services appear to stop | pm2 shows 3-4 restarts and 0 unstable restarts; no crash loop. The API runs in `dev` watch mode, so any file change on the server restarts it | Run a production build; add restart and uptime alerts |
+
+Candle storage does not use BullMQ. The engine writes candles from the Binance stream directly to Postgres
+and refills gaps after each restart. BullMQ runs AI analysis, exit/skip validation, health recalculation and
+expiry warnings. Its `backtest` and `signal-expiry` queues exist, but no worker consumes them.
+
+## Phase 1: Make live reliable
+
+1. API proxy for `/paper-trading/status`, `/health/detailed` and backtest chart data; browser stops calling the engine.
+2. nginx WebSocket headers for the API domain (server config change; needs approval).
+3. Analytics `type` list fix.
+4. Data page: 7 timeframes, last candle age, gap count, crypto pairs first.
+5. Feed watchdog: alert and self-heal when a stream is silent for longer than its candle length; block new signals on stale data.
+6. API in production mode instead of `pnpm dev`.
+7. Engine access only through the API.
+8. Queue panel on the System page: depth, failed jobs, worker heartbeat. Remove or wire up the two unused queues.
+
+Done when: every System row is truthful, the socket stays connected, and a killed engine recovers with no missing candle.
+
+## Phase 2: Honest backtests
+
+1. Fees, slippage and funding, set per strategy (spot, futures taker, futures maker).
+2. Stop first when stop and target fall in the same candle; expired trades keep their real profit or loss.
+3. One open trade at a time, as in forward testing.
+4. In-sample / out-of-sample split, walk-forward, Monte Carlo drawdown, minimum trade count.
+5. Promotion gate: draft -> backtest verified -> paper -> live, enforced by the API.
+
+This comes before new strategies: the current backtester ignores fees and makes losing strategies look good.
+
+## Phase 3: Order book and order flow
+
+Start early: Binance offers no free full history of order book depth, so testing can only begin once we have recorded our own.
+
+1. Engine streams depth (20 levels), best bid/ask and trades for BTCUSDT, then ETH and SOL.
+2. Store compact 1-second and 1-minute summaries: spread, bid/ask imbalance, large walls, buy/sell volume delta.
+   Raw depth is not stored; the server has 35 GB free (83% used).
+3. Charts page: live order book ladder, depth chart, delta under the candles.
+4. New rule types: `book_imbalance`, `volume_delta`, `max_spread`.
+
+## Phase 4: Strategies
+
+| Strategy | Levels from | Entry on | Status |
+|---|---|---|---|
+| BTC Trend FVG (swing) | 1d EMA50 trend | 4h | Tested: 2018-24 +61.1R, 2025-26 +1.3R after fees. Ready for paper |
+| BTC Level Intraday | 4h range, previous day high/low | 15m | To build. Needs new `key_level` rule type |
+| BTC Level Scalp | 1h/4h levels | 1m-5m plus order book confirmation | To build after Phase 3 data exists |
+
+First result for level entries on 15m (64 variants, 2018-2024; number profitable in both test periods):
+
+| Cost per side | Profitable |
+|---|---|
+| Spot, 0.12% | 0 of 64 |
+| Futures taker, 0.07% | 2 of 64 |
+| Futures maker, 0.03% | 15 of 64 |
+
+So intraday and scalping need futures-level fees with limit orders, and the backtest must model unfilled limit orders.
+A strategy goes to paper only if it passes the Phase 2 gate; it is not seeded just to have one.
+
+## Phase 5: Risk engine and alerts
+
+1. Limits: risk per trade, daily and weekly loss, max drawdown, open positions, correlated coins.
+2. Kill switch with confirmation to re-enable.
+3. Pre-trade gate: stale price, spread, duplicate, news blackout (news exists today but only lowers AI confidence).
+4. Paper trading passes through the same gate.
+5. Telegram alerts: signals, stops, stale feed, service down.
+6. Audit log of every signal, decision and setting change.
+7. Positions and profit/loss page, equity and drawdown curves, strategy drift warnings.
+
+## Phase 6: Real orders (separate decision)
+
+Only after a strategy has held up in paper trading: one exchange adapter on its testnet first, order state machine,
+unique order IDs, stop/target attached on fill, reconciliation loop, encrypted trade-only keys, 2FA and roles.
+
+## Left out for now
+
+OANDA, IBKR and Bybit adapters, forex data and corporate actions: not needed for a crypto-only system.

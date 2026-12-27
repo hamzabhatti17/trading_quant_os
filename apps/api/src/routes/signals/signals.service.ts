@@ -18,7 +18,7 @@ import {
   getMarketSession,
   MIN_RR_TO_GENERATE,
 } from '@quant-os/shared-utils';
-import { sql, eq, and, or, gte, lte, desc, asc, isNull, gt } from 'drizzle-orm';
+import { sql, eq, and, or, gte, lte, desc, asc, isNull, gt, inArray } from 'drizzle-orm';
 import { createHash } from 'crypto';
 import Redis from 'ioredis';
 import { Server } from 'socket.io';
@@ -929,7 +929,7 @@ export class SignalsService {
     return expiredRows.length;
   }
 
-  async getStats(filters: { strategy_id?: string; pair?: string; type?: string; days?: number | string }): Promise<Record<string, unknown>> {
+  async getStats(filters: { strategy_id?: string; pair?: string; type?: Array<'backtest' | 'paper' | 'live'>; days?: number | string }): Promise<Record<string, unknown>> {
     const cacheKey = `signals:stats:${this.hashObject(filters)}`;
     if (this.redis) {
       try {
@@ -952,7 +952,7 @@ export class SignalsService {
       conditions.push(eq(signals.pair, filters.pair));
     }
     if (filters.type) {
-      conditions.push(eq(signals.type, filters.type as 'backtest' | 'paper' | 'live'));
+      conditions.push(inArray(signals.type, filters.type));
     }
     if (filters.days && filters.days !== 'all') {
       const daysNum = typeof filters.days === 'string' ? parseInt(filters.days, 10) : filters.days;

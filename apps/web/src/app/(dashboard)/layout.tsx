@@ -48,20 +48,11 @@ export default function DashboardLayout({
 
   const clearAuth = useAuthStore((state) => state.clearAuth);
 
-  // Data coverage — to show orange dot on Data nav item
+  // Orange dot on the Data nav item when a live (crypto) stream is overdue
   const { data: coverageData } = useDataCoverage();
-  const hasMissingData = (() => {
-    if (!coverageData?.coverage) return false;
-    return Object.values(coverageData.coverage).some((pairCov: Record<string, { count: number; latest: string | null }>) => {
-      const tfs = ['1h', '4h', '1d'] as const;
-      return tfs.some((tf) => {
-        const d = pairCov[tf];
-        if (!d || d.count === 0) return true;
-        const latest = d.latest ? new Date(d.latest) : null;
-        return !latest || (Date.now() - latest.getTime()) / 86_400_000 > 2 || d.count < 100;
-      });
-    });
-  })();
+  const hasMissingData = Object.values(coverageData?.coverage ?? {}).some((pairCov) =>
+    Object.values(pairCov ?? {}).some((tf) => tf?.stale === true)
+  );
 
   const handleLogout = async () => {
     try {

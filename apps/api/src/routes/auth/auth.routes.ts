@@ -72,7 +72,10 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance): Prom
 
   // ── POST /login ────────────────────────────────────────────────────────────
   // PUBLIC — no auth required
-  app.post('/login', async (request, reply) => {
+  app.post('/login', {
+    // Tighter than the global limit: this is where passwords get guessed.
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+  }, async (request, reply) => {
     const { email, password } = LoginBody.parse(request.body);
 
     const tokens = await authService.login(

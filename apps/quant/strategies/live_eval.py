@@ -19,7 +19,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pandas as pd
+from loguru import logger
 
+from apps.quant.config.pairs import PAIRS, DataSource
 from apps.quant.data.storage import get_latest_ohlcv
 from apps.quant.strategies.rule_evaluator import SignalCandidate, evaluate_rules
 from apps.quant.strategies.rules_schema import StrategyRulesJSON
@@ -71,6 +73,23 @@ async def load_df_map(
     return df_map
 
 
+def stale_timeframes(df_map: dict[str, pd.DataFrame], signal_tf: str, pair: str) -> list[str]:
+    """
+    Timeframes whose newest candle is older than it must have been when the
+    signal candle closed. Only for Binance pairs: other markets close, so a
+    missing candle there is normal.
+    """
+    if pair not in PAIRS or PAIRS[pair].data_source != DataSource.BINANCE:
+        return []
+    signal_close = df_map[signal_tf].index[-1] + TIMEFRAME_DELTA[signal_tf]
+    # A candle opened at T is the newest one until T+2*step. At exactly that
+    # moment the next one has only just closed and may not be stored yet.
+    return [
+        tf for tf, df in df_map.items()
+        if tf != signal_tf and df.index[-1] + 2 * TIMEFRAME_DELTA[tf] < signal_close
+    ]
+
+
 def evaluate_latest_bar(
     df_map: dict[str, pd.DataFrame],
     rules: StrategyRulesJSON,
@@ -89,6 +108,11 @@ def evaluate_latest_bar(
     last_index = len(df_signal) - 1
     last_time = df_signal.index[-1]
     last_close = float(df_signal["close"].iloc[-1])
+
+    behind = stale_timeframes(df_map, signal_tf, pair)
+    if behind:
+        logger.warning(f"No signal for {pair}: {', '.join(behind)} candles are out of date")
+        return None
 
     # Flat stand-in for the candle that is still forming. It only supplies the
     # "next open" the evaluator reads; no signal is ever taken from it.

@@ -3,9 +3,10 @@ module.exports = {
     {
       name: 'api',
       cwd: '/var/www/trading_quant/apps/api',
-      script: 'node_modules/.bin/tsx',
-      args: 'src/server.ts',
-      env: { PORT: 4000 }
+      script: 'node',
+      args: '--import tsx src/server.ts',
+      interpreter: 'none',
+      env: { PORT: 8080 }
     },
     {
       name: 'web',
@@ -16,11 +17,11 @@ module.exports = {
     },
     {
       name: 'quant',
-      cwd: '/var/www/trading_quant/apps/quant',
-      script: '/var/www/trading_quant/apps/quant/venv/bin/uvicorn',
-      args: 'main:app --host 0.0.0.0 --port 8000',
-      interpreter: 'python3',
-      env: { PYTHONPATH: '/var/www/trading_quant' }
+      // Runs from the repo root, where the engine reads .env
+      cwd: '/var/www/trading_quant',
+      script: 'apps/quant/venv/bin/python',
+      args: '-m uvicorn apps.quant.main:app --host 0.0.0.0 --port 8000',
+      interpreter: 'none'
     }
   ]
 }

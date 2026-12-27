@@ -11,6 +11,8 @@ import { useAuthStore } from '../stores/auth.store';
 export const socket: Socket<ServerToClientEvents> = io(config.WS_URL, {
   autoConnect: false,
   transports: ['websocket', 'polling'],
+  // Without this the client keeps retrying a blocked WebSocket and never tries polling.
+  tryAllTransports: true,
   auth: {
     token: useAuthStore.getState().accessToken ?? '',
   },

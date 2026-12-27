@@ -1,8 +1,9 @@
 import { ApiResponse } from '@quant-os/shared-types';
-import { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
 import { config } from '../../config';
+import { engineFetch, proxyJson, QUANT_TIMEOUT_MS } from '../../utils/quant-engine';
 
 const BacktestRunBody = z.object({
   strategy_id: z.string(),
@@ -24,79 +25,6 @@ const ParamsWithJobId = z.object({
 });
 
 type ParamsWithJobIdType = z.infer<typeof ParamsWithJobId>;
-
-const QUANT_TIMEOUT_MS = 30_000;
-
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit = {},
-  timeoutMs: number = QUANT_TIMEOUT_MS
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function proxyGet(
-  targetUrl: string,
-  request: FastifyRequest,
-  reply: FastifyReply,
-  action: string
-): Promise<ApiResponse<unknown>> {
-  try {
-    const response = await fetchWithTimeout(targetUrl, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
-
-    let payload: unknown;
-    const text = await response.text();
-    try {
-      payload = text ? JSON.parse(text) : null;
-    } catch {
-      payload = text;
-    }
-
-    if (!response.ok) {
-      request.log.warn(
-        { action: `${action}_error`, status: response.status, body: payload },
-        'Quant engine returned a non-OK response'
-      );
-      reply.status(response.status);
-      return {
-        success: false,
-        data: null,
-        error: typeof payload === 'string'
-          ? payload
-          : (payload as { detail?: string } | null)?.detail ?? `Quant engine error: HTTP ${response.status}`,
-        requestId: request.id,
-      };
-    }
-
-    return {
-      success: true,
-      data: payload,
-      requestId: request.id,
-    };
-  } catch (error: unknown) {
-    const isAbort = error instanceof Error && error.name === 'AbortError';
-    const message = isAbort
-      ? `Quant engine request timed out after ${QUANT_TIMEOUT_MS}ms`
-      : error instanceof Error ? error.message : 'Failed to reach quant engine';
-    request.log.error({ err: error, action: `${action}_failure` }, message);
-    reply.status(isAbort ? 504 : 502);
-    return {
-      success: false,
-      data: null,
-      error: message,
-      requestId: request.id,
-    };
-  }
-}
 
 /**
  * Backtest pipeline proxy.
@@ -125,9 +53,8 @@ export const backtestRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
         );
 
         const targetUrl = `${config.QUANT_ENGINE_URL}/backtest/run`;
-        const response = await fetchWithTimeout(targetUrl, {
+        const response = await engineFetch(targetUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
 
@@ -144,7 +71,8 @@ export const backtestRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
             { action: 'proxy_backtest_run_error', status: response.status, body: payload },
             'Quant engine rejected backtest submission'
           );
-          reply.status(response.status);
+          // An engine 401 is our shared key being wrong, not an expired user session.
+          reply.status(response.status === 401 ? 502 : response.status);
           return {
             success: false,
             data: null,
@@ -191,8 +119,7 @@ export const backtestRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     '/status/:jobId',
     async (request, reply) => {
       const { jobId } = ParamsWithJobId.parse(request.params);
-      const targetUrl = `${config.QUANT_ENGINE_URL}/backtest/${encodeURIComponent(jobId)}`;
-      return proxyGet(targetUrl, request, reply, 'proxy_backtest_status');
+      return proxyJson(`/backtest/${encodeURIComponent(jobId)}`, request, reply, 'GET', 'proxy_backtest_status');
     }
   );
 
@@ -201,8 +128,7 @@ export const backtestRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     '/report/:jobId',
     async (request, reply) => {
       const { jobId } = ParamsWithJobId.parse(request.params);
-      const targetUrl = `${config.QUANT_ENGINE_URL}/backtest/${encodeURIComponent(jobId)}/report`;
-      return proxyGet(targetUrl, request, reply, 'proxy_backtest_report');
+      return proxyJson(`/backtest/${encodeURIComponent(jobId)}/report`, request, reply, 'GET', 'proxy_backtest_report');
     }
   );
 
@@ -211,8 +137,7 @@ export const backtestRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     '/trades/:jobId',
     async (request, reply) => {
       const { jobId } = ParamsWithJobId.parse(request.params);
-      const targetUrl = `${config.QUANT_ENGINE_URL}/backtest/${encodeURIComponent(jobId)}/trades`;
-      return proxyGet(targetUrl, request, reply, 'proxy_backtest_trades');
+      return proxyJson(`/backtest/${encodeURIComponent(jobId)}/trades`, request, reply, 'GET', 'proxy_backtest_trades');
     }
   );
 
@@ -222,8 +147,7 @@ export const backtestRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     '/:jobId',
     async (request, reply) => {
       const { jobId } = ParamsWithJobId.parse(request.params);
-      const targetUrl = `${config.QUANT_ENGINE_URL}/backtest/${encodeURIComponent(jobId)}`;
-      return proxyGet(targetUrl, request, reply, 'proxy_backtest_status_legacy');
+      return proxyJson(`/backtest/${encodeURIComponent(jobId)}`, request, reply, 'GET', 'proxy_backtest_status_legacy');
     }
   );
 };

@@ -6,8 +6,10 @@ Provides sync trigger, coverage check, and OHLCV retrieval for frontend charts.
 from fastapi import APIRouter, BackgroundTasks, Query, HTTPException
 from datetime import datetime, timezone, timedelta
 from apps.quant.data.sync_orchestrator import sync_all
-from apps.quant.data.storage import get_ohlcv, get_data_coverage
+from apps.quant.data import coverage as coverage_cache
+from apps.quant.data.storage import get_ohlcv
 from apps.quant.config.pairs import PAIRS, ALL_PAIRS, TIMEFRAMES
+from apps.quant.strategies.live_eval import TIMEFRAME_DELTA
 from apps.quant.utils.db import get_session
 from apps.quant.utils.redis_client import redis_client
 import json
@@ -45,6 +47,7 @@ async def trigger_sync(
             await redis_client.set("sync_status", json.dumps({"running": False, "error": str(e)}))
         finally:
             _sync_status["running"] = False
+            coverage_cache.reset()  # a sync can add older candles
 
     background_tasks.add_task(_run)
     return {"status": "started", "message": "Sync started in background"}
@@ -62,30 +65,22 @@ async def get_sync_status():
 @router.get("/coverage")
 async def get_coverage(
     pairs: str = Query(default=None, description="comma-separated, default all"),
-    timeframes: str = Query(default="1h,4h,1d"),
+    timeframes: str = Query(default=None, description="comma-separated, default all"),
 ):
     """
     Get data coverage summary: for each pair+timeframe, how much data do we have?
-    Frontend uses this to show a "data health" grid.
+    Frontend uses this to show a "data health" grid. Counts come from a cache that
+    is filled in the background, so a stream can be `pending` right after a start.
     """
     target_pairs = pairs.split(",") if pairs else ALL_PAIRS
-    target_tfs = timeframes.split(",")
-    coverage = {}
+    target_tfs = timeframes.split(",") if timeframes else list(TIMEFRAME_DELTA)
 
-    async with get_session() as db:
-        for symbol in target_pairs:
-            coverage[symbol] = {}
-            for tf in target_tfs:
-                info = await get_data_coverage(symbol, tf, db)
-                coverage[symbol][tf] = {
-                    "count": info["count"],
-                    "earliest": info["earliest"].isoformat() if info["earliest"] else None,
-                    "latest":   info["latest"].isoformat()   if info["latest"]   else None,
-                    "years_available": round((info["latest"] - info["earliest"]).days / 365, 1)
-                        if info["earliest"] and info["latest"] else 0,
-                }
-
-    return {"coverage": coverage, "pairs": target_pairs, "timeframes": target_tfs}
+    return {
+        "coverage": await coverage_cache.get_coverage(target_pairs, target_tfs),
+        "pairs": target_pairs,
+        "timeframes": target_tfs,
+        "database_bytes": await coverage_cache.database_bytes(),
+    }
 
 
 @router.get("/ohlcv/{symbol}")

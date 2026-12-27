@@ -6,19 +6,21 @@ export interface TimeframeCoverage {
   earliest: string | null;
   latest: string | null;
   years_available: number;
+  /** Candles absent between the first and last one; null for markets that close. */
+  missing: number | null;
+  /** True when a round-the-clock pair is overdue for its next candle; null for other markets. */
+  stale: boolean | null;
+  /** True while the engine is still counting this stream after a start. */
+  pending: boolean;
 }
 
-export interface PairCoverage {
-  '1h': TimeframeCoverage;
-  '4h': TimeframeCoverage;
-  '1d': TimeframeCoverage;
-  [key: string]: TimeframeCoverage;
-}
+export type PairCoverage = Record<string, TimeframeCoverage | undefined>;
 
 export interface DataCoverageResponse {
-  coverage: Record<string, PairCoverage>;
+  coverage: Record<string, PairCoverage | undefined>;
   pairs: string[];
   timeframes: string[];
+  database_bytes: number | null;
 }
 
 export interface UseDataCoverageOptions {
