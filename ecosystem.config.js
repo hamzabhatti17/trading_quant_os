@@ -3,8 +3,9 @@ module.exports = {
     {
       name: 'api',
       cwd: '/var/www/trading_quant/apps/api',
-      script: 'node_modules/.bin/tsx',
-      args: 'src/server.ts',
+      script: 'node',
+      args: '--import tsx src/server.ts',
+      interpreter: 'none',
       env: { PORT: 8080 }
     },
     {
