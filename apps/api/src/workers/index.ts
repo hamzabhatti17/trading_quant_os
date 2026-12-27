@@ -101,6 +101,7 @@ export async function startWorkers() {
     {
       connection: redisOpts,
       concurrency: 1,
+      removeOnComplete: { count: 100 }, // runs 288 times a day
     }
   );
 

@@ -49,7 +49,7 @@ export async function processExpiryWarning(_job: Job): Promise<void> {
       and(
         inArray(signals.status, ['generated', 'ai_analyzed', 'pending_review']),
         // triggered_at + expiry_minutes - 30 minutes <= NOW()
-        sql`${signals.triggered_at} + (${signals.expiry_minutes} * interval '1 minute') - interval '${WARN_MINUTES_BEFORE_EXPIRY} minutes' <= NOW()`,
+        sql`${signals.triggered_at} + (${signals.expiry_minutes} * interval '1 minute') - make_interval(mins => ${WARN_MINUTES_BEFORE_EXPIRY}) <= NOW()`,
         // triggered_at + expiry_minutes > NOW() (not yet expired)
         sql`${signals.triggered_at} + (${signals.expiry_minutes} * interval '1 minute') > NOW()`
       )
