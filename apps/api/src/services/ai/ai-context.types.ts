@@ -31,6 +31,17 @@ export interface SignalAnalysisContext {
     deviation_from_bt: number;
     r_capture_rate: number;
   };
+  /**
+   * Live news around the signal. `safe: false` means a high-impact release is
+   * on top of the trade; the reviewer must weigh this in its confidence.
+   */
+  news?: {
+    level: string;
+    safe: boolean;
+    verdict: string;
+    scheduled_events: Array<{ title: string; currency: string; time: string; impact: string }>;
+    recent_headlines: string[];
+  };
   /** Last 10 signals for this strategy */
   history: Array<{
     outcome: string;

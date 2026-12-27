@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, get } from '@/lib/api';
+import { config } from '@/lib/config';
+import { usePaperTradingStatus } from '@/hooks/use-paper-trading-status';
 import {
   Activity,
   AlertTriangle,
@@ -83,10 +85,10 @@ interface LogsResponse {
   lines: LogLineClient[];
 }
 
-interface PaperTradingStatus {
-  success?: boolean;
-  data?: unknown;
-  error?: string;
+interface EngineHealth {
+  db: boolean;
+  redis: boolean;
+  scheduler: boolean;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -217,10 +219,15 @@ function useLogs(refetchMs = 5_000) {
   });
 }
 
-function usePaperTrading(refetchMs = 10_000) {
-  return useQuery<PaperTradingStatus, ApiError>({
-    queryKey: ['system-paper-trading'],
-    queryFn: () => get<PaperTradingStatus>('/paper-trading/status'),
+/** The quant engine's own view of its database, Redis and scheduler. */
+function useEngineHealth(refetchMs = 10_000) {
+  return useQuery<EngineHealth, Error>({
+    queryKey: ['system-engine-health'],
+    queryFn: async () => {
+      const res = await fetch(`${config.QUANT_ENGINE_URL}/health/detailed`);
+      if (!res.ok) throw new Error(`Engine health request failed: ${res.status}`);
+      return (await res.json()) as EngineHealth;
+    },
     refetchInterval: refetchMs,
     staleTime: refetchMs / 2,
     retry: 0,
@@ -232,7 +239,8 @@ export default function SystemHealthPage() {
   const health = useHealth(10_000);
   const queues = useQueues(10_000);
   const logs = useLogs(5_000);
-  const paper = usePaperTrading(10_000);
+  const paper = usePaperTradingStatus();
+  const engine = useEngineHealth(10_000);
 
   const [envOpen, setEnvOpen] = useState(true);
   const [queuesOpen, setQueuesOpen] = useState(true);
@@ -247,8 +255,8 @@ export default function SystemHealthPage() {
 
   const h = health.data;
   const paperData = paper.data;
-  const isPaperHealthy = paperData?.success === true;
-  const isPaperDown = paper.isError || paperData?.success === false;
+  const feed = paperData?.feed ?? null;
+  const engineDbOk = !!engine.data?.db && !!engine.data?.redis;
 
   // Aggregate queue totals
   const queueTotals = queues.data?.queues.reduce(
@@ -417,22 +425,41 @@ export default function SystemHealthPage() {
               icon={<Cpu className="w-4 h-4" />}
               name="Quant Engine DB"
               description="Postgres + Redis (queried via /health/detailed)"
-              ok={isPaperHealthy || isPaperDown ? false : false}
-              detail="via /health/detailed"
+              ok={engineDbOk}
+              detail={
+                engine.isLoading
+                  ? '…'
+                  : engine.isError
+                    ? 'engine offline'
+                    : `db ${engine.data?.db ? 'ok' : 'down'} · redis ${engine.data?.redis ? 'ok' : 'down'}`
+              }
+            />
+            <ServiceRow
+              icon={<Activity className="w-4 h-4" />}
+              name="Live Data Feed"
+              description="Real-time Binance candles, saved to the database as they close"
+              ok={!!feed?.connected}
+              detail={
+                paper.isLoading
+                  ? '…'
+                  : feed
+                    ? `${feed.streams_live ?? 0}/${feed.streams_total ?? 0} streams`
+                    : 'no feed'
+              }
             />
             <ServiceRow
               icon={<Activity className="w-4 h-4" />}
               name="Paper Trader"
-              description="Live paper-trading job status from the engine"
-              ok={isPaperHealthy}
+              description="Forward-testing job. Idle until a strategy is in forward testing"
+              ok={!paper.isError && !paper.isLoading}
               detail={
                 paper.isLoading
                   ? '…'
                   : paper.isError
                     ? 'engine offline'
-                    : isPaperHealthy
-                      ? 'running'
-                      : 'down'
+                    : paperData?.running
+                      ? `running · ${paperData.open_trades.length} open`
+                      : 'idle'
               }
             />
           </div>

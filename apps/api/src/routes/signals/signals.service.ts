@@ -29,6 +29,7 @@ import { assetClassEnum, marketData, signalExitAnalysis, signals, signalStatusEn
 import { NotificationService } from '../../services/notification.service';
 import { AppError, ErrorCode } from '../../utils/typed-errors';
 import { signalsCreatedCounter } from '../../utils/metrics';
+import { newsService } from '../../services/news/news.service';
 
 import {
   CreateSignalBodyType,
@@ -335,6 +336,20 @@ export class SignalsService {
 
     const session = input.session || getMarketSession(input.triggered_at ? new Date(input.triggered_at) : new Date());
 
+    // News around the signal, unless the caller already rated it.
+    let newsLevel: string | null = input.news_impact_level ?? null;
+    if (!newsLevel) {
+      try {
+        const news = await newsService.assess(
+          input.pair,
+          input.triggered_at ? new Date(input.triggered_at) : new Date()
+        );
+        newsLevel = news.level;
+      } catch {
+        newsLevel = null; // feeds down: leave it unrated rather than block the signal
+      }
+    }
+
     const insertedRows = await this.dbClient
       .insert(signals)
       .values({
@@ -358,7 +373,7 @@ export class SignalsService {
         asset_class_spread: input.asset_class_spread?.toString() ?? null,
         market_regime: input.market_regime ?? null,
         htf_bias: input.htf_bias ?? null,
-        news_impact_level: input.news_impact_level ?? null,
+        news_impact_level: newsLevel,
         ai_confidence: input.ai_confidence?.toString() ?? null,
         ai_market_summary: input.ai_market_summary ?? null,
         ai_exit_analysis: input.ai_exit_analysis ?? null,

@@ -82,6 +82,14 @@ def _pip_value(pair: str) -> float:
 # ── Single Condition Evaluator ────────────────────────────────────────────────
 
 
+def _bar_length(df: pd.DataFrame) -> pd.Timedelta:
+    """Length of one candle in *df*: the smallest gap between its last few bars."""
+    idx = df.index[-6:]
+    if len(idx) < 2:
+        return pd.Timedelta(0)
+    return min(b - a for a, b in zip(idx[:-1], idx[1:]))
+
+
 def _evaluate_single_condition(
     condition: AnyCondition,
     df_map: dict[str, pd.DataFrame],   # timeframe label → DataFrame
@@ -120,8 +128,19 @@ def _evaluate_single_condition(
 
     # --- Align: slice up to (and including) the signal bar's timestamp ---
     # This is the anti-lookahead guarantee: we only see data ≤ signal_time.
-    signal_time = df_map["_signal_tf"].index[i]
-    df_aligned  = df[df.index <= signal_time]
+    # A candle of another timeframe counts only once it has closed: the signal
+    # bar opens at signal_time and closes one signal-bar later, so a bar of
+    # length D that opened at T is usable when T + D <= signal_time + d.
+    # (Comparing open times alone let a 1h signal read the final close of a 4h
+    # candle that still had up to three hours to run.)
+    signal_df   = df_map["_signal_tf"]
+    signal_time = signal_df.index[i]
+    cutoff      = signal_time
+    if df is not signal_df:
+        lag = _bar_length(df) - _bar_length(signal_df)
+        if lag > pd.Timedelta(0):
+            cutoff = signal_time - lag
+    df_aligned  = df[df.index <= cutoff]
     if df_aligned.empty:
         return True  # no data before signal bar → permissive
 
