@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 
 import { config } from '../config';
+import { logger } from '../utils/logger';
 
 import * as schema from './schema';
 
@@ -11,5 +12,9 @@ import * as schema from './schema';
 export const pool = new Pool({
   connectionString: config.DATABASE_URL,
 });
+
+// Without a handler, Postgres closing an idle connection (a restart, for example)
+// ends the whole process. The pool opens a new connection on the next query.
+pool.on('error', (err) => logger.error({ error: err.message }, 'Idle database connection lost'));
 
 export const db = drizzle(pool, { schema });
