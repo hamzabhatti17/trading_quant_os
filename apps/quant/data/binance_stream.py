@@ -258,7 +258,12 @@ class BinanceCandleStream:
         latest = await get_latest_ohlcv(pair, tf, limit=1)
         start_ms: int | None = None
         if not latest.empty:
-            start_ms = int(latest["time"].iloc[-1].timestamp() * 1000)
+            newest = latest["time"].iloc[-1]
+            if newest + TIMEFRAME_DELTA[tf] > datetime.now(timezone.utc):
+                # An older sync stored this candle while it was still forming.
+                # Start one earlier, or no closed candle comes back at all.
+                newest -= TIMEFRAME_DELTA[tf]
+            start_ms = int(newest.timestamp() * 1000)
 
         added = 0
         while True:
