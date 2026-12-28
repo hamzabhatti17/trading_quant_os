@@ -23,6 +23,15 @@ export interface LiveFeedStatus {
   last_message_at?: string | null;
 }
 
+/** The order book and trades recorder. */
+export interface OrderFlowStatus {
+  enabled?: boolean;
+  connected?: boolean;
+  pairs?: string[];
+  books_live?: number;
+  last_saved?: string | null;
+}
+
 export interface OpenPaperTrade {
   pair: string;
   direction: 'long' | 'short';
@@ -47,6 +56,7 @@ export interface PaperTradingStatus {
   open_trades: OpenPaperTrade[];
   running: boolean;
   feed: LiveFeedStatus | null;
+  orderFlow: OrderFlowStatus | null;
 }
 
 interface RawPaperTradingStatus {
@@ -54,6 +64,7 @@ interface RawPaperTradingStatus {
     running?: boolean;
     binance?: PaperTraderRunning & { stream?: LiveFeedStatus };
     oanda?: PaperTraderRunning;
+    order_flow?: OrderFlowStatus;
   };
   open_trades?: OpenPaperTrade[];
 }
@@ -68,6 +79,7 @@ async function fetchPaperTradingStatus(): Promise<PaperTradingStatus> {
     open_trades: json.open_trades ?? [],
     running: Boolean(json.status?.running ?? (binance.running || oanda.running)),
     feed: json.status?.binance?.stream ?? null,
+    orderFlow: json.status?.order_flow ?? null,
   };
 }
 

@@ -7,12 +7,15 @@ from fastapi import APIRouter, BackgroundTasks, Query, HTTPException
 from datetime import datetime, timezone, timedelta
 from apps.quant.data.sync_orchestrator import sync_all
 from apps.quant.data import coverage as coverage_cache
+from apps.quant.data.order_flow_stream import order_flow_stream
 from apps.quant.data.storage import get_ohlcv
 from apps.quant.config.pairs import PAIRS, ALL_PAIRS, TIMEFRAMES
 from apps.quant.strategies.live_eval import TIMEFRAME_DELTA
 from apps.quant.utils.db import get_session
 from apps.quant.utils.redis_client import redis_client
 import json
+
+import pandas as pd
 
 router = APIRouter(prefix="/market-data", tags=["market-data"])
 
@@ -156,7 +159,24 @@ async def get_ohlcv_data(
     df = df.tail(effective_limit)
     candles = [
         {"time": idx.isoformat(), "open": row.open, "high": row.high,
-         "low": row.low, "close": row.close, "volume": row.volume}
+         "low": row.low, "close": row.close, "volume": row.volume,
+         # Market buys minus market sells; null where the source does not say.
+         "delta": None if pd.isna(row.taker_buy_volume) else 2 * row.taker_buy_volume - row.volume}
         for idx, row in df.iterrows()
     ]
     return {"symbol": symbol, "timeframe": timeframe, "candles": candles, "count": len(candles)}
+
+
+@router.get("/order-book/{symbol}")
+async def get_order_book(
+    symbol: str,
+    step: float = Query(default=None, gt=0, description="price grouping; one of the returned `steps`"),
+    rows: int = Query(default=15, ge=1, le=50),
+):
+    """The live order book of a recorded pair, grouped by price."""
+    if symbol not in order_flow_stream.recorders:
+        raise HTTPException(status_code=404, detail=f"The order book of {symbol} is not recorded")
+    view = order_flow_stream.view(symbol, step, rows)
+    if view is None:
+        raise HTTPException(status_code=503, detail="The order book is loading")
+    return view

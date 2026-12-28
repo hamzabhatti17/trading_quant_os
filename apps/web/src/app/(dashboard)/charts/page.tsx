@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  BookOpen,
   Search,
   ChevronDown,
   Database,
@@ -13,6 +14,7 @@ import {
   TrendingDown,
 } from 'lucide-react';
 
+import { OrderBookPanel } from '@/components/charts/OrderBookPanel';
 import { useChartData } from '@/hooks/use-chart-data';
 import { useChartMarkers } from '@/hooks/use-chart-markers';
 import { useLiveCandles, type LiveCandle, type LiveStatus } from '@/hooks/use-live-candles';
@@ -148,7 +150,7 @@ function LiveBadge({ status, live }: { status: LiveStatus; live: LiveCandle | nu
   return (
     <div
       data-testid="live-badge"
-      className="absolute bottom-10 right-20 z-20 flex items-center gap-2 rounded-md border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-mono shadow-lg pointer-events-none select-none"
+      className="absolute top-14 right-20 z-20 flex items-center gap-2 rounded-md border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-mono shadow-lg pointer-events-none select-none"
     >
       <span
         className={`h-2 w-2 rounded-full ${isLive ? 'bg-green-500 animate-pulse' : 'bg-yellow-500'}`}
@@ -190,6 +192,7 @@ function ChartsPageInner() {
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
   const [pairSearch, setPairSearch] = useState('');
   const [pairDropdownOpen, setPairDropdownOpen] = useState(false);
+  const [bookOpen, setBookOpen] = useState(false);
   const [chartHeight, setChartHeight] = useState<number>(600);
   const pairButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -202,6 +205,9 @@ function ChartsPageInner() {
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
+
+  // Open beside the chart where there is room for it; on a small screen it covers the chart.
+  useEffect(() => setBookOpen(window.matchMedia('(min-width: 1280px)').matches), []);
 
   // Close pair dropdown on outside click
   useEffect(() => {
@@ -429,6 +435,20 @@ function ChartsPageInner() {
             ))}
           </div>
 
+          {LIVE_PAIRS.has(symbol) && (
+            <button
+              onClick={() => setBookOpen((o) => !o)}
+              aria-pressed={bookOpen}
+              className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
+                bookOpen
+                  ? 'border-accent-blue bg-accent-blue/15 text-accent-blue'
+                  : 'border-border-default bg-bg-elevated text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" /> Order Book
+            </button>
+          )}
+
           <label className="flex items-center gap-1.5 text-xs text-text-primary cursor-pointer pl-2">
             <input
               type="checkbox"
@@ -475,7 +495,8 @@ function ChartsPageInner() {
       </div>
 
       {/* ─── CHART AREA (flex-1) ─────────────────────────────────────────── */}
-      <div className="flex-1 relative bg-bg-base min-h-0">
+      <div className="flex-1 relative flex bg-bg-base min-h-0">
+        <div className="relative min-w-0 flex-1">
         <TradingChart
           candles={candles}
           markers={showSignals ? markers : []}
@@ -488,8 +509,13 @@ function ChartsPageInner() {
           timeframe={tf}
           onTimeframeChange={setTimeframe}
           liveCandle={liveFeed.live}
+          showDelta={LIVE_PAIRS.has(symbol)}
         />
         {LIVE_PAIRS.has(symbol) && <LiveBadge status={liveFeed.status} live={liveFeed.live} />}
+        </div>
+        {bookOpen && LIVE_PAIRS.has(symbol) && (
+          <OrderBookPanel symbol={symbol} onClose={() => setBookOpen(false)} />
+        )}
       </div>
 
       {/* ─── HOVER INFO BAR (36px) ──────────────────────────────────────── */}
@@ -693,6 +719,15 @@ function HoverBarFields({ candle }: { candle: CandleData }) {
         <span className="text-text-secondary/60">Vol: </span>
         <span className="text-text-primary">{fmtVol(candle.volume)}</span>
       </span>
+      {candle.delta != null && (
+        <span className="flex-shrink-0">
+          <span className="text-text-secondary/60">Delta: </span>
+          <span className={candle.delta >= 0 ? 'text-accent-green' : 'text-accent-orange'}>
+            {candle.delta >= 0 ? '+' : ''}
+            {fmtVol(candle.delta)}
+          </span>
+        </span>
+      )}
     </>
   );
 }

@@ -6,6 +6,9 @@ from apps.quant.utils.logger import get_logger
 
 logger = get_logger("storage")
 
+OHLCV = ["open", "high", "low", "close", "volume"]
+TAKER = "taker_buy_volume"
+
 async def store_ohlcv_batch(
     candles: list[dict],
     pair: str,
@@ -16,6 +19,7 @@ async def store_ohlcv_batch(
     """
     Batch-insert OHLCV candles into market_data table.
     Each candle dict must have: time (datetime UTC), open, high, low, close, volume
+    and optionally taker_buy_volume (the part bought at market).
     Uses ON CONFLICT DO NOTHING — safe to re-run.
     With overwrite=True an existing candle is replaced instead (use only with
     closed candles from the source of truth, e.g. to correct a candle that was
@@ -31,7 +35,8 @@ async def store_ohlcv_batch(
 
     on_conflict = (
         "DO UPDATE SET open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, "
-        "close = EXCLUDED.close, volume = EXCLUDED.volume"
+        "close = EXCLUDED.close, volume = EXCLUDED.volume, "
+        "taker_buy_volume = COALESCE(EXCLUDED.taker_buy_volume, market_data.taker_buy_volume)"
         if overwrite else "DO NOTHING"
     )
 
@@ -44,13 +49,14 @@ async def store_ohlcv_batch(
         # Primary key is (time, pair, timeframe)
         result = await db_session.execute(
             text(f"""
-            INSERT INTO market_data (time, pair, timeframe, open, high, low, close, volume)
-            VALUES (:time, :pair, :timeframe, :open, :high, :low, :close, :volume)
+            INSERT INTO market_data (time, pair, timeframe, open, high, low, close, volume, taker_buy_volume)
+            VALUES (:time, :pair, :timeframe, :open, :high, :low, :close, :volume, :taker_buy_volume)
             ON CONFLICT (time, pair, timeframe) {on_conflict}
             """),
             [{"time": c["time"], "pair": pair, "timeframe": timeframe,
               "open": c["open"], "high": c["high"], "low": c["low"],
-              "close": c["close"], "volume": c["volume"]} for c in batch]
+              "close": c["close"], "volume": c["volume"],
+              "taker_buy_volume": c.get("taker_buy_volume")} for c in batch]
         )
         total_inserted += result.rowcount
     
@@ -88,7 +94,8 @@ async def get_ohlcv(
 ) -> pd.DataFrame:
     """
     Fetch OHLCV candles from DB as a pandas DataFrame.
-    Columns: time (datetime index), open, high, low, close, volume
+    Columns: time (datetime index), open, high, low, close, volume, and
+    taker_buy_volume (NaN where it is not stored)
     """
     cache_key = ("range", pair, timeframe, start, end)
     cached_df = _get_cached_ohlcv(cache_key, ttl_seconds=60.0)
@@ -114,7 +121,7 @@ async def _get_ohlcv_db(
 ) -> pd.DataFrame:
     rows = await db_session.execute(
         text("""
-        SELECT time, open, high, low, close, volume
+        SELECT time, open, high, low, close, volume, taker_buy_volume
         FROM market_data
         WHERE pair = :pair AND timeframe = :timeframe
           AND time >= :start AND time <= :end
@@ -122,12 +129,12 @@ async def _get_ohlcv_db(
         """),
         {"pair": pair, "timeframe": timeframe, "start": start, "end": end}
     )
-    df = pd.DataFrame(rows.fetchall(), columns=["time","open","high","low","close","volume"])
+    df = pd.DataFrame(rows.fetchall(), columns=["time", *OHLCV, TAKER])
     if df.empty:
         return df
     df["time"] = pd.to_datetime(df["time"], utc=True)
     df = df.set_index("time", drop=False)
-    for col in ["open","high","low","close","volume"]:
+    for col in [*OHLCV, TAKER]:
         df[col] = pd.to_numeric(df[col])
     return df
 
@@ -169,7 +176,7 @@ async def get_latest_ohlcv(pair: str, timeframe: str, limit: int = 200) -> pd.Da
         return cached_df
 
     query = """
-        SELECT time, open, high, low, close, volume
+        SELECT time, open, high, low, close, volume, taker_buy_volume
         FROM market_data
         WHERE pair = :pair
           AND timeframe = :timeframe
@@ -186,7 +193,7 @@ async def get_latest_ohlcv(pair: str, timeframe: str, limit: int = 200) -> pd.Da
         result = await session.execute(text(query), params)
         rows = result.all()
 
-    columns = ["time", "open", "high", "low", "close", "volume"]
+    columns = ["time", *OHLCV, TAKER]
     if not rows:
         empty_df = pd.DataFrame(columns=columns)
         _set_cached_ohlcv(cache_key, empty_df)
@@ -200,7 +207,8 @@ async def get_latest_ohlcv(pair: str, timeframe: str, limit: int = 200) -> pd.Da
             "high": float(row[2]),
             "low": float(row[3]),
             "close": float(row[4]),
-            "volume": float(row[5])
+            "volume": float(row[5]),
+            TAKER: float("nan") if row[6] is None else float(row[6]),
         })
 
     df = pd.DataFrame(data, columns=columns)

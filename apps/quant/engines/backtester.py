@@ -24,20 +24,27 @@ import pandas as pd
 from loguru import logger
 from pydantic import ValidationError
 
-from apps.quant.data.storage import get_ohlcv
+from apps.quant.data.order_flow_store import load_minutes, recording_started
+from apps.quant.data.storage import OHLCV, TAKER, get_ohlcv
 from apps.quant.engines.costs import resolve_costs
 from apps.quant.engines.report_generator import BacktestReport, generate_report
 from apps.quant.engines.robustness import Thresholds, analyse, judge
 from apps.quant.engines.trade_simulator import simulate_trades
 from apps.quant.strategies.live_eval import TIMEFRAME_DELTA, condition_timeframes, tf_value
-from apps.quant.strategies.rule_evaluator import EVAL_BARS, evaluate_rules, ignored_rules
+from apps.quant.strategies.rule_evaluator import (
+    BOOK_KEY,
+    EVAL_BARS,
+    all_conditions,
+    book_minutes,
+    evaluate_rules,
+    ignored_rules,
+)
 from apps.quant.strategies.rules_schema import StrategyRulesJSON
 
 __all__ = ["BacktestReport", "StrategySnapshot", "compute_backtest", "run_backtest"]
 
 ProgressCallback = Callable[[int, str], Awaitable[None]]
 
-OHLCV = ["open", "high", "low", "close", "volume"]
 MIN_WARMUP_BARS = 50
 MAX_SIGNAL_CANDLES = 400_000        # about four years of 5m candles
 
@@ -61,12 +68,19 @@ class StrategySnapshot:
 def _first_usable_time(df_map: dict[str, pd.DataFrame], rules: StrategyRulesJSON) -> pd.Timestamp:
     """Earliest time at which every condition has enough candles behind it."""
     needed = {tf_value(rules.timeframes.signal_tf): MIN_WARMUP_BARS}
-    for c in (*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions):
+    starts = []
+    for c in all_conditions(rules):
         if hasattr(c, "timeframe"):
             tf = tf_value(c.timeframe)
             bars = max(getattr(c, "period", 0), getattr(c, "lookback", 0))
             needed[tf] = max(needed.get(tf, MIN_WARMUP_BARS), bars)
-    starts = []
+            if c.type == "volume_delta":
+                known = df_map[tf][TAKER].dropna().index if TAKER in df_map[tf] else []
+                if len(known) <= c.lookback:
+                    raise ValueError(f"The {tf} candles are stored without buy volume, which volume_delta needs")
+                starts.append(known[c.lookback])
+    if minutes := book_minutes(rules):
+        starts.append(df_map[BOOK_KEY].index[0] + timedelta(minutes=minutes))
     for tf, bars in needed.items():
         index = df_map[tf].index
         if len(index) <= bars:
@@ -170,9 +184,19 @@ async def run_backtest(
             warmup = EVAL_BARS * TIMEFRAME_DELTA[tf]
             df = await get_ohlcv(pair, tf, start - warmup, end - timedelta(seconds=1))
             if not df.empty:
-                df_map[tf] = df[OHLCV].astype(float)
+                df_map[tf] = df[[*OHLCV, TAKER]].astype(float)
             elif tf in required:
                 raise ValueError(f"No {tf} candles stored for {pair}, and the rules need them")
+
+        if book_minutes(rules):
+            book = await load_minutes(pair, start, end)
+            if book.empty:
+                since = await recording_started(pair)
+                raise ValueError(
+                    f"The rules need the order book of {pair}, which is "
+                    + (f"recorded only since {since:%Y-%m-%d %H:%M} UTC" if since else "not recorded")
+                )
+            df_map[BOOK_KEY] = book
 
         total = sum(len(df) for df in df_map.values())
         await progress(20, f"Testing the rules on {total:,} candles")

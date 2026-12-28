@@ -26,15 +26,19 @@ const WS_HOSTS = ['wss://stream.binance.com:9443', 'wss://data-stream.binance.vi
 const TAIL_LIMIT = 1000;
 const RECONNECT_MS = [1000, 2000, 4000, 8000, 15000];
 
-type Kline = [number, string, string, string, string, string, number, ...unknown[]];
+// open time, o, h, l, c, volume, close time, quote volume, trades, taker buy volume, …
+type Kline = [number, string, string, string, string, string, number, string, number, string, ...unknown[]];
 
-const toCandle = (openMs: number, o: string, h: string, l: string, c: string, v: string): CandleData => ({
+const toCandle = (
+  openMs: number, o: string, h: string, l: string, c: string, v: string, takerBuy: string
+): CandleData => ({
   time: new Date(openMs).toISOString(),
   open: Number(o),
   high: Number(h),
   low: Number(l),
   close: Number(c),
   volume: Number(v),
+  delta: 2 * Number(takerBuy) - Number(v),
 });
 
 async function fetchTail(symbol: string, timeframe: string, signal: AbortSignal): Promise<Kline[]> {
@@ -93,7 +97,7 @@ export function useLiveCandles(symbol: string, timeframe: string, enabled: boole
         if (closed) return;
         const now = Date.now();
         for (const r of rows) {
-          if (r[6] < now) tailRef.current.set(r[0], toCandle(r[0], r[1], r[2], r[3], r[4], r[5]));
+          if (r[6] < now) tailRef.current.set(r[0], toCandle(r[0], r[1], r[2], r[3], r[4], r[5], r[9]));
         }
         publishTail();
       } catch {
@@ -118,7 +122,7 @@ export function useLiveCandles(symbol: string, timeframe: string, enabled: boole
         try {
           const k = JSON.parse(event.data as string).k;
           if (!k) return;
-          const candle = toCandle(k.t, k.o, k.h, k.l, k.c, k.v);
+          const candle = toCandle(k.t, k.o, k.h, k.l, k.c, k.v, k.V);
           if (k.x) {
             // Closed: it joins the history; the next message starts a new candle.
             tailRef.current.set(k.t, candle);

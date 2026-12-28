@@ -214,6 +214,43 @@ class InducementCondition(BaseModel):
     timeframe: TimeframeLabel = TimeframeLabel.H1
 
 
+# ── Order flow ────────────────────────────────────────────────────────────────
+# Unlike the conditions above, these are False when their data is missing.
+
+
+class VolumeDeltaCondition(BaseModel):
+    """
+    Who was more aggressive: (market buys - market sells) / volume over the last
+    `lookback` candles, from -1 to +1. Stored with the candles, so it can be
+    tested on the full Binance history.
+    """
+    type: Literal["volume_delta"]
+    direction: Literal["long", "short"]     # long = more buying, short = more selling
+    min_ratio: float = Field(default=0.1, ge=0, le=1)
+    lookback: int = Field(default=1, ge=1, le=200)
+    timeframe: TimeframeLabel = TimeframeLabel.H1
+
+
+class BookImbalanceCondition(BaseModel):
+    """
+    Resting orders: (bids - asks) / (bids + asks) within `depth` of the price,
+    averaged over the last `minutes` before the signal candle closed. Exists only
+    from the day we started to record the order book.
+    """
+    type: Literal["book_imbalance"]
+    direction: Literal["long", "short"]     # long = more bids, short = more asks
+    min_ratio: float = Field(default=0.2, ge=0, le=1)
+    depth: Literal["0.1%", "1%"] = "0.1%"
+    minutes: int = Field(default=5, ge=2, le=240)
+
+
+class MaxSpreadCondition(BaseModel):
+    """Average spread over the last `minutes`, as a fraction of price (0.0001 = 0.01 %)."""
+    type: Literal["max_spread"]
+    max_pct: float = Field(gt=0, le=0.05)
+    minutes: int = Field(default=5, ge=2, le=240)
+
+
 # Discriminated union — pydantic resolves the correct model via the `type` field
 AnyCondition = Annotated[
     Union[
@@ -232,6 +269,9 @@ AnyCondition = Annotated[
         ChochCondition,
         ImbalanceCondition,
         InducementCondition,
+        VolumeDeltaCondition,
+        BookImbalanceCondition,
+        MaxSpreadCondition,
     ],
     Field(discriminator="type"),
 ]
@@ -335,4 +375,5 @@ class StrategyRulesJSON(BaseModel):
     # ── Global Filters (apply regardless of timeframe) ────────────────────────
     session_filter: Optional[SessionCondition] = None
     min_atr_filter: Optional[float] = None        # skip if ATR < this value
-    max_spread_pct: Optional[float] = None         # skip if spread > this % of price
+    # Same as a max_spread condition: a fraction of price, 0.001 = 0.1 %
+    max_spread_pct: Optional[float] = Field(default=None, gt=0, le=0.05)

@@ -31,6 +31,8 @@ export interface CandleData {
   low: number;
   close: number;
   volume: number;
+  /** Market buys minus market sells; null or missing where it is not known. */
+  delta?: number | null;
 }
 
 export interface SignalMarker {
@@ -68,11 +70,21 @@ export interface TradingChartProps {
   onTimeframeChange?: (tf: string) => void;
   /** The candle that is still forming — redrawn in place on every tick. */
   liveCandle?: CandleData | null;
+  /** Buy/sell volume delta in its own pane under the candles. */
+  showDelta?: boolean;
 }
 
 type CandleSeries = ISeriesApi<'Candlestick'>;
 type VolumeSeries = ISeriesApi<'Histogram'>;
 type MarkersPlugin = ISeriesMarkersPluginApi<Time>;
+
+const deltaPoint = (c: CandleData) => ({
+  time: toUTC(c.time),
+  // A bar without a value leaves a gap instead of claiming a delta of zero.
+  ...(c.delta == null
+    ? {}
+    : { value: c.delta, color: c.delta >= 0 ? 'rgba(63, 185, 80, 0.7)' : 'rgba(247, 129, 102, 0.7)' }),
+});
 
 const toUTC = (iso: string): UTCTimestamp =>
   Math.floor(new Date(iso).getTime() / 1000) as UTCTimestamp;
@@ -339,6 +351,7 @@ export function TradingChart({
   timeframe = '1h',
   onTimeframeChange,
   liveCandle = null,
+  showDelta = false,
 }: TradingChartProps) {
   // First candle of the data set last drawn: tells a new data set (jump to
   // the newest candle) from the same one growing (leave the user's scroll alone).
@@ -351,6 +364,7 @@ export function TradingChart({
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<CandleSeries | null>(null);
   const volumeRef = useRef<VolumeSeries | null>(null);
+  const deltaRef = useRef<VolumeSeries | null>(null);
   const markersRef = useRef<MarkersPlugin | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const onHoverRef = useRef(onCandleHover);
@@ -437,6 +451,16 @@ export function TradingChart({
       volumeRef.current = volSeries;
     }
 
+    if (showDelta) {
+      deltaRef.current = chart.addSeries(
+        HistogramSeries,
+        { priceFormat: { type: 'volume' }, title: 'Delta', lastValueVisible: false, priceLineVisible: false },
+        1
+      );
+      chart.panes()[1]?.setStretchFactor(0.2);
+      chart.panes()[0]?.setStretchFactor(0.8);
+    }
+
     markersRef.current = createSeriesMarkers(candleSeries, []);
     candleRef.current = candleSeries;
     chartRef.current = chart;
@@ -496,11 +520,12 @@ export function TradingChart({
       chart.remove();
       candleRef.current = null;
       volumeRef.current = null;
+      deltaRef.current = null;
       markersRef.current = null;
       priceLinesRef.current = [];
       chartRef.current = null;
     };
-  }, [height, showVolume]);
+  }, [height, showVolume, showDelta]);
 
   // Handle outside click of dropdowns
   useEffect(() => {
@@ -553,6 +578,7 @@ export function TradingChart({
     if (visibleCandles.length === 0) {
       candleRef.current.setData([]);
       volumeRef.current?.setData([]);
+      deltaRef.current?.setData([]);
       datasetStartRef.current = null;
       lastDrawnTimeRef.current = 0;
       return;
@@ -575,6 +601,7 @@ export function TradingChart({
       }));
       volumeRef.current.setData(volumeData);
     }
+    deltaRef.current?.setData(visibleCandles.map(deltaPoint));
 
     const firstTime = candleData[0]!.time as number;
     const lastTime = candleData[candleData.length - 1]!.time as number;
@@ -589,7 +616,7 @@ export function TradingChart({
     if (replayIndex === undefined && isNewDataset) {
       chartRef.current?.timeScale().scrollToRealTime();
     }
-  }, [visibleCandles, replayIndex]);
+  }, [visibleCandles, replayIndex, showDelta]);
 
   // Redraw the forming candle in place. update() only accepts the newest bar
   // or a later one, so anything older than what is drawn is ignored.
@@ -611,6 +638,7 @@ export function TradingChart({
         color:
           liveCandle.close >= liveCandle.open ? 'rgba(63, 185, 80, 0.35)' : 'rgba(247, 129, 102, 0.35)',
       });
+      deltaRef.current?.update(deltaPoint(liveCandle));
       lastDrawnTimeRef.current = time as number;
     } catch {
       // The series was reset between renders; the next tick draws it.
