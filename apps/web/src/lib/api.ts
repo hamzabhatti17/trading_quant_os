@@ -21,7 +21,8 @@ type ErrorResponse = Partial<ApiResponse<unknown>> & {
   statusCode?: number;
 };
 
-let isRefreshing = false;
+// Requests that fail together share one refresh.
+let refreshing: Promise<boolean> | null = null;
 
 function navigateToLogin() {
   if (typeof window !== 'undefined') {
@@ -65,26 +66,14 @@ export async function apiRequest<T>(
   if (
     response.status === 401 &&
     !skipRefresh &&
-    !isRefreshing &&
     path !== '/auth/login' &&
     path !== '/auth/register' &&
     path !== '/auth/refresh'
   ) {
-    isRefreshing = true;
-    try {
-      const refreshed = await tryRefresh();
-      if (refreshed) {
-        isRefreshing = false;
-        // Retry the original request
-        return apiRequest<T>(path, options, true);
-      }
-    } catch {
-      // Ignore and let it fall through
-    } finally {
-      isRefreshing = false;
-    }
+    // Throws when the server could not be asked; the session may still be good then.
+    if (await refreshSession()) return apiRequest<T>(path, options, true);
 
-    // Refresh failed - clear authentication and redirect to login
+    // Refresh refused - clear authentication and redirect to login
     useAuthStore.getState().clearAuth();
     navigateToLogin();
     throw new ApiError('UNAUTHORIZED', 401, 'Session expired. Please log in again.');
@@ -114,7 +103,24 @@ export async function apiRequest<T>(
 
 interface RefreshResponse {
   access_token: string;
-  user: { id: string; name: string; email: string; role: string };
+}
+
+export interface AccountResponse {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+/**
+ * Get a new access token from the login cookie. False only when the server
+ * refused the session; throws when it could not be reached.
+ */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= tryRefresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
 }
 
 async function tryRefresh(): Promise<boolean> {
@@ -129,48 +135,30 @@ async function tryRefresh(): Promise<boolean> {
       credentials: 'include',
     });
   } catch {
-    return false;
+    throw new ApiError('NETWORK_ERROR', 0, 'Network request failed — check your connection');
   }
 
+  if (response.status === 429 || response.status >= 500) {
+    throw new ApiError('SERVER_UNAVAILABLE', response.status, 'The server is not available right now');
+  }
   if (!response.ok) return false;
 
-  try {
-    const json = (await response.json()) as ApiResponse<RefreshResponse>;
-    if (!json.success || !json.data?.access_token) return false;
+  const json = (await response.json()) as ApiResponse<RefreshResponse>;
+  const token = json.data?.access_token;
+  if (!json.success || !token) return false;
 
-    // Fetch full user details to populate store (e.g. by decoding jwt or using custom details)
-    // Here we can decode the token or do a GET /auth/me or just set auth.
-    // Let's call /auth/me directly to get full details, or we can just fetch /me.
-    // Let's query /auth/me.
-    const meUrl = `${config.API_BASE_URL}/auth/me`;
-    const meResponse = await fetch(meUrl, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${json.data.access_token}`
-      },
-      credentials: 'include'
-    });
-
-    if (meResponse.ok) {
-      const meJson = await meResponse.json();
-      if (meJson.success && meJson.data) {
-        useAuthStore.getState().setAuth(
-          {
-            id: meJson.data.id,
-            name: meJson.data.name,
-            email: meJson.data.email,
-            role: meJson.data.role as UserRole,
-          },
-          json.data.access_token
-        );
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return false;
+  const meResponse = await fetch(`${config.API_BASE_URL}/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+    credentials: 'include',
+  });
+  if (!meResponse.ok) {
+    throw new ApiError('SERVER_UNAVAILABLE', meResponse.status, 'Could not load your account');
   }
+  const me = ((await meResponse.json()) as ApiResponse<AccountResponse>).data;
+  useAuthStore
+    .getState()
+    .setAuth({ id: me.id, name: me.name, email: me.email, role: me.role as UserRole }, token);
+  return true;
 }
 
 export async function get<T>(path: string, params?: Record<string, string>): Promise<T> {
