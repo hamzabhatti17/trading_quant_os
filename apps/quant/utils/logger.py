@@ -11,7 +11,7 @@ logger.remove()
 def custom_serializer(record: Any) -> str:
     # Build a clean JSON record matching the key requirements
     log_record = {
-        "time": record["date"].isoformat(),
+        "time": record["time"].isoformat(),
         "level": record["level"].name,
         "service": "quant",
         "name": record["extra"].get("name", record["name"]),
@@ -19,7 +19,7 @@ def custom_serializer(record: Any) -> str:
         "line": record["line"],
         "message": record["message"]
     }
-    extra = {key: value for key, value in record["extra"].items() if key != "name"}
+    extra = {key: value for key, value in record["extra"].items() if key not in ("name", "json")}
     if extra:
         log_record["extra"] = extra
     if record["exception"]:
@@ -34,7 +34,10 @@ def custom_serializer(record: Any) -> str:
                 )
             ),
         }
-    return json.dumps(log_record) + "\n"
+    # Loguru formats the returned text once more, so the JSON itself (full of
+    # braces) must not be in it.
+    record["extra"]["json"] = json.dumps(log_record, default=str)
+    return "{extra[json]}\n"
 
 # 2. Add appropriate handler based on the environment
 if settings.NODE_ENV == "production":
