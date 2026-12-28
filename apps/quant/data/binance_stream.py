@@ -47,7 +47,7 @@ def _env_flag(name: str, default: bool) -> bool:
     return os.getenv(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
 
 
-def _kline_to_candle(open_ms: int, o, h, l, c, v) -> dict:
+def _kline_to_candle(open_ms: int, o, h, l, c, v, taker_buy) -> dict:
     return {
         "time": datetime.fromtimestamp(int(open_ms) / 1000, tz=timezone.utc),
         "open": float(o),
@@ -55,6 +55,7 @@ def _kline_to_candle(open_ms: int, o, h, l, c, v) -> dict:
         "low": float(l),
         "close": float(c),
         "volume": float(v),
+        "taker_buy_volume": float(taker_buy),
     }
 
 
@@ -187,7 +188,7 @@ class BinanceCandleStream:
         pair, tf = self._symbol_to_pair[kline["s"].upper()], kline["i"]
         if (pair, tf) not in self._synced:
             return  # the gap fill will pick this candle up
-        candle = _kline_to_candle(kline["t"], kline["o"], kline["h"], kline["l"], kline["c"], kline["v"])
+        candle = _kline_to_candle(kline["t"], kline["o"], kline["h"], kline["l"], kline["c"], kline["v"], kline["V"])
 
         last = self._last_closed.get(f"{pair}:{tf}")
         if last and candle["time"] > last + TIMEFRAME_DELTA[tf]:
@@ -299,17 +300,20 @@ class BinanceCandleStream:
         # again on purpose: it may have been stored while still forming.
         fresh = [r for r in closed if start_ms is None or int(r[0]) > start_ms]
         if closed:
-            candles = [_kline_to_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in closed]
+            candles = [_kline_to_candle(r[0], r[1], r[2], r[3], r[4], r[5], r[9]) for r in closed]
             await store_ohlcv_batch(candles, pair, tf, overwrite=True)
             self._mark_closed(pair, tf, candles[-1]["time"])
         return rows, len(fresh), (int(fresh[-1][0]) if fresh else None)
 
     # ── One-off repair ───────────────────────────────────────────────────────
 
-    async def repair(self, since: datetime, pairs: list[str] | None = None) -> dict[str, int]:
+    async def repair(
+        self, since: datetime, pairs: list[str] | None = None, timeframes: list[str] | None = None
+    ) -> dict[str, int]:
         """
         Re-download every closed candle from `since` and overwrite what is stored.
-        Corrects candles that an older sync stored while they were still forming.
+        Corrects candles that an older sync stored while they were still forming,
+        and fills in the taker buy volume of candles stored without it.
         """
         start = int(since.timestamp() * 1000)
         rewritten: dict[str, int] = {}
@@ -317,7 +321,7 @@ class BinanceCandleStream:
             for symbol, pair in self._symbol_to_pair.items():
                 if pairs and pair not in pairs:
                     continue
-                for tf in self.timeframes:
+                for tf in timeframes or self.timeframes:
                     start_ms, count = start, 0
                     while True:
                         rows, _, last_ms = await self._fetch_and_store(client, symbol, pair, tf, start_ms)
@@ -362,9 +366,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Rewrite stored Binance candles from the exchange.")
     parser.add_argument("--repair-since", required=True, help="UTC date, e.g. 2026-06-01")
     parser.add_argument("--pairs", default="", help="comma list; default all Binance pairs")
+    parser.add_argument("--timeframes", default="", help="comma list; default all streamed timeframes")
     cli = parser.parse_args()
     since_dt = datetime.fromisoformat(cli.repair_since).replace(tzinfo=timezone.utc)
     result = asyncio.run(
-        BinanceCandleStream().repair(since_dt, [p.strip() for p in cli.pairs.split(",") if p.strip()] or None)
+        BinanceCandleStream().repair(
+            since_dt,
+            [p.strip() for p in cli.pairs.split(",") if p.strip()] or None,
+            [tf.strip() for tf in cli.timeframes.split(",") if tf.strip()] or None,
+        )
     )
     print(f"REPAIR DONE: {sum(result.values())} candles rewritten")

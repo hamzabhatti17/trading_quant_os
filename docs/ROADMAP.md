@@ -51,11 +51,17 @@ This comes before new strategies: the old backtester ignored fees and made losin
 
 Start early: Binance offers no free full history of order book depth, so testing can only begin once we have recorded our own.
 
-1. Engine streams depth (20 levels), best bid/ask and trades for BTCUSDT, then ETH and SOL.
-2. Store compact 1-second and 1-minute summaries: spread, bid/ask imbalance, large walls, buy/sell volume delta.
-   Raw depth is not stored; the server has 35 GB free (83% used).
-3. Charts page: live order book ladder, depth chart, delta under the candles.
-4. New rule types: `book_imbalance`, `volume_delta`, `max_spread`.
+**Done.** Notes:
+
+- The engine keeps the full book of BTCUSDT, ETHUSDT and SOLUSDT within 1% of the price, from a snapshot plus every
+  update. The best 20 levels are not enough: for BTC they reach only 0.0075% from the price, so no wall would be seen.
+- `order_flow_1s` (30 days, about 1.5 GB) and `order_flow_1m` (kept): mid price, spread, depth within 0.1% and 1%,
+  walls, buy and sell volume. A second without a connection gets no row.
+- Charts page: order book, depth chart, walls, buy/sell of the last minute, and delta under the candles.
+- Rules `volume_delta`, `book_imbalance` and `max_spread` (also as `max_spread_pct`). Without data they are false.
+- Binance candles include the buy volume, so **`volume_delta` can be tested on the full history now**. Older candles
+  need it filled in once: `python -m apps.quant.data.binance_stream --repair-since 2017-08-01 --pairs BTCUSDT --timeframes 4h`.
+- `book_imbalance` and `max_spread` can be tested only from the day recording started. A backtest says so.
 
 ## Phase 4: Strategies
 

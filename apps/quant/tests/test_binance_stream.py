@@ -48,14 +48,14 @@ class Fakes:
         for i in range(self.available):
             opened = int((START + i * MINUTE).timestamp() * 1000)
             if opened >= since:
-                rows.append([opened, "1", "2", "0.5", "1.5", "10", opened + 59_999])
+                rows.append([opened, "1", "2", "0.5", "1.5", "10", opened + 59_999, "0", 1, "6", "0"])
         return httpx.Response(200, json=rows[:1000])
 
 
 def message(i: int, closed: bool = True) -> dict:
     opened = int((START + i * MINUTE).timestamp() * 1000)
     return {"data": {"k": {"s": "BTCUSDT", "i": "1m", "t": opened, "x": closed,
-                           "o": "1", "h": "2", "l": "0.5", "c": "1.5", "v": "10"}}}
+                           "o": "1", "h": "2", "l": "0.5", "c": "1.5", "v": "10", "V": "6"}}}
 
 
 def new_stream(fakes: Fakes) -> bs.BinanceCandleStream:

@@ -8,6 +8,7 @@ Design guarantees:
   - Indicator warmup: first 50 candles are skipped on the signal timeframe.
   - Missing timeframe data: condition is treated as True (permissive default).
     The backtester refuses to run without the data, so this only matters live.
+    Order flow conditions are the exception: without data they are False.
   - Every indicator sees at most EVAL_BARS candles, the number live scanning
     loads, so a backtest and a live scan compute the same values.
   - All float arithmetic rounded to 8 decimal places.
@@ -22,6 +23,7 @@ from loguru import logger
 from apps.quant.strategies.rules_schema import (
     StrategyRulesJSON,
     AnyCondition,
+    MaxSpreadCondition,
     SLTPMethod,
     Direction,
 )
@@ -30,6 +32,24 @@ from apps.quant.strategies.rules import smc
 from apps.quant.config.pairs import PAIRS
 
 EVAL_BARS = 300
+BOOK_KEY = "order_book"     # df_map key of the recorded 1-minute order book rows
+TAKER = "taker_buy_volume"
+
+
+def all_conditions(rules: StrategyRulesJSON) -> list[AnyCondition]:
+    """Every condition of the strategy, with max_spread_pct as the condition it stands for."""
+    conditions = [*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions]
+    if rules.max_spread_pct is not None:
+        conditions.append(MaxSpreadCondition(type="max_spread", max_pct=rules.max_spread_pct))
+    return conditions
+
+
+def book_minutes(rules: StrategyRulesJSON) -> int:
+    """Minutes of recorded order book the rules look back; 0 if they do not use it."""
+    return max(
+        (c.minutes for c in all_conditions(rules) if c.type in ("book_imbalance", "max_spread")),
+        default=0,
+    )
 
 
 # ── Signal Candidate ──────────────────────────────────────────────────────────
@@ -106,11 +126,13 @@ class _Frames:
     """
 
     def __init__(self, df_map: dict[str, pd.DataFrame], signal_key: str):
+        self.book = df_map.get(BOOK_KEY)
+        df_map = {tf: df for tf, df in df_map.items() if tf != BOOK_KEY}
         self.df_map = df_map
         self.signal = df_map[signal_key]
         self.ends: dict[str, np.ndarray] = {}
         self.memo: dict[tuple[int, str, int], bool] = {}
-        signal_len = _bar_length(self.signal)
+        signal_len = self.signal_len = _bar_length(self.signal)
         for tf, df in df_map.items():
             if df is self.signal:
                 self.ends[tf] = np.arange(1, len(df) + 1)
@@ -125,6 +147,17 @@ class _Frames:
             return None
         end = int(self.ends[tf][i])
         return df.iloc[max(0, end - EVAL_BARS):end]
+
+    def book_window(self, i: int, minutes: int) -> pd.DataFrame | None:
+        """
+        The order book rows of the last *minutes* before signal bar *i* closed, or
+        None when fewer than half were recorded.
+        """
+        if self.book is None:
+            return None
+        closed = self.signal.index[i] + self.signal_len
+        first, end = self.book.index.searchsorted([closed - pd.Timedelta(minutes=minutes), closed])
+        return self.book.iloc[first:end] if (end - first) * 2 >= minutes else None
 
 
 def _value(x: object) -> str:
@@ -151,6 +184,28 @@ def _compare(series: pd.Series, op: str, level: float) -> bool:
         "cross_above": prev <= level < now,
         "cross_below": prev >= level > now,
     }[op]
+
+
+def _book_condition_holds(c: AnyCondition, book: pd.DataFrame | None) -> bool:
+    if book is None:
+        return False
+    if c.type == "max_spread":
+        return bool(book["spread_pct"].mean() <= c.max_pct)
+    suffix = "_1pct" if c.depth == "1%" else ""
+    bids, asks = book[f"bid_depth{suffix}"].mean(), book[f"ask_depth{suffix}"].mean()
+    ratio = (bids - asks) / (bids + asks)       # NaN (unknown depth) compares False
+    return bool(ratio >= c.min_ratio if c.direction == "long" else ratio <= -c.min_ratio)
+
+
+def _volume_delta_holds(c: AnyCondition, df: pd.DataFrame | None) -> bool:
+    if df is None or len(df) < c.lookback or TAKER not in df:
+        return False
+    last = df.iloc[-c.lookback:]
+    bought, volume = last[TAKER].sum(skipna=False), last["volume"].sum()
+    if pd.isna(bought) or volume <= 0:
+        return False
+    ratio = (2 * bought - volume) / volume
+    return bool(ratio >= c.min_ratio if c.direction == "long" else ratio <= -c.min_ratio)
 
 
 def _condition_holds(c: AnyCondition, df: pd.DataFrame) -> bool:
@@ -222,8 +277,7 @@ def _condition_holds(c: AnyCondition, df: pd.DataFrame) -> bool:
 def ignored_rules(rules: StrategyRulesJSON) -> list[str]:
     """Settings the schema accepts but the evaluator does not apply."""
     ignored = []
-    conditions = [*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions]
-    if any(c.type == "atr" for c in conditions):
+    if any(c.type == "atr" for c in all_conditions(rules)):
         ignored.append("the 'atr' condition")
     if rules.tp.use_structure:
         ignored.append("tp.use_structure")
@@ -240,8 +294,13 @@ def _evaluate_single_condition(condition: AnyCondition, frames: _Frames, i: int)
     if condition.type == "session":
         return _get_session(frames.signal.index[i].to_pydatetime()) in condition.allowed
 
+    if condition.type in ("book_imbalance", "max_spread"):
+        return _book_condition_holds(condition, frames.book_window(i, condition.minutes))
+
     tf = _value(condition.timeframe)
     df = frames.window(tf, i)
+    if condition.type == "volume_delta":
+        return _volume_delta_holds(condition, df)
     if df is None or len(df) < 2:
         return True
 
@@ -385,6 +444,10 @@ def evaluate_rules(
         return []
 
     frames = _Frames(df_map, signal_tf_key)
+    # max_spread_pct is the only condition outside the three lists.
+    general = [*rules.htf_conditions, *rules.mtf_conditions]
+    if rules.max_spread_pct is not None:
+        general.append(all_conditions(rules)[-1])
 
     # Pre-resolve HTF key for bias detection
     htf_label = rules.timeframes.htf
@@ -434,10 +497,7 @@ def evaluate_rules(
                 pass  # can't compute ATR yet → don't gate
 
         # ── HTF bias filter, then MTF confirmation — direction-agnostic ───────
-        if not all(
-            _evaluate_single_condition(c, frames, i)
-            for c in (*rules.htf_conditions, *rules.mtf_conditions)
-        ):
+        if not all(_evaluate_single_condition(c, frames, i) for c in general):
             continue
 
         # ── Direction-specific evaluation ─────────────────────────────────────

@@ -30,6 +30,19 @@ const CoverageQuery = z.object({
   timeframes: z.string().optional(),
 });
 
+const SymbolParam = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9/_-]+$/, 'Invalid symbol');
+
+const OrderBookQuery = z.object({
+  step: z.coerce.number().positive().optional(),
+  rows: z.coerce.number().int().min(1).max(50).optional(),
+});
+
+type OrderBookQueryType = z.infer<typeof OrderBookQuery>;
+
 type CoverageQueryType = z.infer<typeof CoverageQuery>;
 
 function buildQueryString(params: Record<string, string | number | undefined>): string {
@@ -125,12 +138,7 @@ export const marketDataRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     Querystring: OhlcvQueryType;
     Reply: ApiResponse<unknown>;
   }>('/ohlcv/:symbol', async (request, reply) => {
-    const symbol = z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(/^[A-Za-z0-9/_-]+$/, 'Invalid symbol')
-      .parse(request.params.symbol);
+    const symbol = SymbolParam.parse(request.params.symbol);
     const query = OhlcvQuery.parse(request.query ?? {});
     const qs = buildQueryString({
       timeframe: query.timeframe,
@@ -141,6 +149,25 @@ export const marketDataRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     const path = `/market-data/ohlcv/${encodeURIComponent(symbol)}${qs}`;
     return proxyJson(path, request, reply, 'GET', 'proxy_market_data_ohlcv');
   });
+
+  // GET /api/market-data/order-book/:symbol → engine /market-data/order-book/:symbol
+  // The live book, kept in the engine's memory. An open chart asks every second,
+  // so it has its own rate limit and leaves the rest of the dashboard's alone.
+  app.get<{
+    Params: { symbol: string };
+    Querystring: OrderBookQueryType;
+    Reply: ApiResponse<unknown>;
+  }>(
+    '/order-book/:symbol',
+    { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const symbol = SymbolParam.parse(request.params.symbol);
+      const query = OrderBookQuery.parse(request.query ?? {});
+      const qs = buildQueryString({ step: query.step, rows: query.rows });
+      const path = `/market-data/order-book/${encodeURIComponent(symbol)}${qs}`;
+      return proxyJson(path, request, reply, 'GET', 'proxy_market_data_order_book');
+    },
+  );
 };
 
 export default marketDataRoutes;

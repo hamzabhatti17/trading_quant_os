@@ -10,6 +10,8 @@ export const marketData = pgTable('market_data', {
   low: numeric('low', { precision: 20, scale: 8 }).notNull(),
   close: numeric('close', { precision: 20, scale: 8 }).notNull(),
   volume: numeric('volume', { precision: 30, scale: 8 }).notNull(),
+  // Part of the volume bought at market. Binance only; empty for other sources.
+  taker_buy_volume: numeric('taker_buy_volume', { precision: 30, scale: 8 }),
 }, (table) => {
   return {
     pk: primaryKey({ columns: [table.time, table.pair, table.timeframe] }),

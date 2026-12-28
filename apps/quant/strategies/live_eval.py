@@ -16,14 +16,22 @@ signals on identical rules.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 from loguru import logger
 
 from apps.quant.config.pairs import PAIRS, DataSource
+from apps.quant.data.order_flow_store import load_minutes
 from apps.quant.data.storage import get_latest_ohlcv
-from apps.quant.strategies.rule_evaluator import EVAL_BARS, SignalCandidate, evaluate_rules
+from apps.quant.strategies.rule_evaluator import (
+    BOOK_KEY,
+    EVAL_BARS,
+    SignalCandidate,
+    all_conditions,
+    book_minutes,
+    evaluate_rules,
+)
 from apps.quant.strategies.rules_schema import StrategyRulesJSON
 
 TIMEFRAME_DELTA: dict[str, timedelta] = {
@@ -56,14 +64,13 @@ def parse_rules(rules_json: object) -> StrategyRulesJSON | None:
 
 def condition_timeframes(rules: StrategyRulesJSON) -> set[str]:
     """Timeframes the strategy's conditions read."""
-    conditions = [*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions]
-    return {tf_value(c.timeframe) for c in conditions if hasattr(c, "timeframe")}
+    return {tf_value(c.timeframe) for c in all_conditions(rules) if hasattr(c, "timeframe")}
 
 
 async def load_df_map(
     pair: str, rules: StrategyRulesJSON, bars: int = DEFAULT_BARS
 ) -> dict[str, pd.DataFrame]:
-    """Load the latest closed candles for every timeframe the strategy uses."""
+    """Load the latest closed candles, and order book rows, that the strategy uses."""
     timeframes = {
         tf_value(rules.timeframes.signal_tf),
         tf_value(rules.timeframes.mtf),
@@ -76,6 +83,11 @@ async def load_df_map(
             continue
         df["time"] = pd.to_datetime(df["time"], utc=True)
         df_map[tf] = df.set_index("time", drop=False).sort_index()
+    if minutes := book_minutes(rules):
+        # The last closed candle can have closed up to one candle ago.
+        now = datetime.now(timezone.utc)
+        reach = TIMEFRAME_DELTA[tf_value(rules.timeframes.signal_tf)] + timedelta(minutes=minutes)
+        df_map[BOOK_KEY] = await load_minutes(pair, now - reach, now)
     return df_map
 
 
@@ -92,7 +104,7 @@ def stale_timeframes(df_map: dict[str, pd.DataFrame], signal_tf: str, pair: str)
     # moment the next one has only just closed and may not be stored yet.
     return [
         tf for tf, df in df_map.items()
-        if tf != signal_tf and df.index[-1] + 2 * TIMEFRAME_DELTA[tf] < signal_close
+        if tf not in (signal_tf, BOOK_KEY) and df.index[-1] + 2 * TIMEFRAME_DELTA[tf] < signal_close
     ]
 
 

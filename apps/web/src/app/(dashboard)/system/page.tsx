@@ -253,6 +253,10 @@ export default function SystemHealthPage() {
   const paperData = paper.data;
   const feed = paperData?.feed ?? null;
   const staleStreams = feed?.stale_streams ?? [];
+  const orderFlow = paperData?.orderFlow ?? null;
+  // Rows are saved every few seconds, so an older one means recording stopped.
+  const orderFlowSaving =
+    !!orderFlow?.last_saved && now.getTime() - Date.parse(orderFlow.last_saved) < 60_000;
   const engineDbOk = !!engine.data?.db && !!engine.data?.redis;
 
   // Aggregate queue totals
@@ -446,6 +450,25 @@ export default function SystemHealthPage() {
                       : staleStreams.length > 0
                       ?`${staleStreams.length} streams behind: ${staleStreams.slice(0, 3).join(', ')}`
                       : `${feed.streams_live ?? 0}/${feed.streams_total ?? 0} streams`
+              }
+            />
+            <ServiceRow
+              icon={<Activity className="w-4 h-4" />}
+              name="Order Book Recorder"
+              description="Order book and buy/sell volume, saved every few seconds"
+              ok={!paper.isError && !!orderFlow?.connected && orderFlowSaving}
+              detail={
+                paper.isLoading
+                  ? '…'
+                  : !orderFlow || paper.isError
+                    ? 'no recorder'
+                    : !orderFlow.enabled
+                      ? 'switched off'
+                      : !orderFlow.connected
+                        ? 'reconnecting'
+                        : !orderFlowSaving
+                          ? 'not saving'
+                          : `${orderFlow.books_live ?? 0}/${orderFlow.pairs?.length ?? 0} order books`
               }
             />
             <ServiceRow

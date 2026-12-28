@@ -15,6 +15,7 @@ from apps.quant.scheduler.jobs import (
 )
 from apps.quant.utils.api_client import get_strategies
 from apps.quant.data.binance_stream import binance_stream
+from apps.quant.data.order_flow_stream import order_flow_stream
 from apps.quant.api.routes import health, backtest, scanner, market_data
 from apps.quant.api.routes.paper_trading import manager as paper_trading_manager
 
@@ -35,6 +36,9 @@ async def lifespan(app: FastAPI):
         await binance_stream.start()
     except Exception as exc:
         logger.warning(f"Binance candle stream failed to start: {exc}")
+
+    # Order book and trades -> order_flow_1s / order_flow_1m.
+    await order_flow_stream.start()
 
     # Auto-start paper trading for ForwardTesting/Active strategies.
     # Use the route module's singleton so /status and /trades endpoints
@@ -69,6 +73,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.exception(f"Error stopping paper traders on shutdown: {exc}")
 
+    await order_flow_stream.stop()
     await binance_stream.stop()
     scheduler.shutdown()
     logger.info("Quant engine shutdown")
@@ -119,6 +124,10 @@ async def require_internal_key(request: Request, call_next: Callable[[Request], 
 # Request-response logging middleware with strategy and currency pair context tracking
 @app.middleware("http")
 async def log_requests(request: Request, call_next: Callable[[Request], Any]) -> Response:
+    # An open chart asks for the order book every second.
+    if request.url.path.startswith("/market-data/order-book/"):
+        return await call_next(request)
+
     start_time = time.time()
     
     # Check headers and query params for strategy context indicators

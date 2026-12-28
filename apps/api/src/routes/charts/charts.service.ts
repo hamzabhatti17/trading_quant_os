@@ -17,6 +17,8 @@ export interface CandleData {
   low: number;
   close: number;
   volume: number;
+  /** Market buys minus market sells; null where the source does not say. */
+  delta?: number | null;
 }
 
 export interface SignalMarker {
