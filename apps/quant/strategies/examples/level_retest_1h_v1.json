@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "description": "Uptrend on 1d: buy when price breaks the 24-hour high, comes back to it and closes above it. Results per pair are in docs/ROADMAP.md, Phase 4.",
+  "timeframes": { "htf": "1d", "mtf": "1h", "ltf": "1h", "signal_tf": "1h" },
+  "entry": { "direction": "long", "entry_type": "limit_at_close" },
+  "sl": { "method": "atr_multiple", "atr_multiple": 3 },
+  "tp": { "rr_target": 3 },
+  "htf_conditions": [
+    { "type": "ema", "period": 50, "relation": "price_above", "timeframe": "1d" }
+  ],
+  "ltf_conditions": [
+    { "type": "key_level", "event": "retest", "direction": "long", "timeframe": "1h", "lookback": 24 }
+  ],
+  "costs": { "market": "futures_taker" }
+}

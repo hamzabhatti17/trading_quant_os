@@ -8,7 +8,7 @@ Design guarantees:
   - Indicator warmup: first 50 candles are skipped on the signal timeframe.
   - Missing timeframe data: condition is treated as True (permissive default).
     The backtester refuses to run without the data, so this only matters live.
-    Order flow conditions are the exception: without data they are False.
+    Order flow and key level conditions are the exception: without data they are False.
   - Every indicator sees at most EVAL_BARS candles, the number live scanning
     loads, so a backtest and a live scan compute the same values.
   - All float arithmetic rounded to 8 decimal places.
@@ -130,6 +130,7 @@ class _Frames:
         df_map = {tf: df for tf, df in df_map.items() if tf != BOOK_KEY}
         self.df_map = df_map
         self.signal = df_map[signal_key]
+        self.lengths = {tf: _bar_length(df) for tf, df in df_map.items()}
         self.ends: dict[str, np.ndarray] = {}
         self.memo: dict[tuple[int, str, int], bool] = {}
         signal_len = self.signal_len = _bar_length(self.signal)
@@ -206,6 +207,40 @@ def _volume_delta_holds(c: AnyCondition, df: pd.DataFrame | None) -> bool:
         return False
     ratio = (2 * bought - volume) / volume
     return bool(ratio >= c.min_ratio if c.direction == "long" else ratio <= -c.min_ratio)
+
+
+def _key_level_holds(c: AnyCondition, frames: _Frames, i: int) -> bool:
+    levels = frames.df_map.get(_value(c.timeframe))
+    if levels is None or i < 1:
+        return False
+    # Mirroring prices turns the short case into the long one.
+    side = 1 if c.direction == "long" else -1
+    first = max(0, i - c.within - 1) if c.event == "retest" else i - 1
+    bars = frames.signal.iloc[first:i + 1]
+    opens, closes = side * bars["open"].to_numpy(float), side * bars["close"].to_numpy(float)
+    low = side * float(bars["low" if side == 1 else "high"].iloc[-1])
+
+    # Resistance for break and retest, support for sweep (as seen after mirroring).
+    above = c.event != "sweep"
+    column = levels["high" if above == (side == 1) else "low"].to_numpy(float)
+    length = frames.lengths[_value(c.timeframe)]
+
+    def level(k: int) -> float:
+        """The level bar *k* of the window met: only candles closed before it opened."""
+        end = int(levels.index.searchsorted(bars.index[k] - length, side="right"))
+        if end < c.lookback:
+            return float("nan")         # compares False
+        part = side * column[end - c.lookback:end]
+        return float(part.max() if above else part.min())
+
+    now = level(-1)
+    if c.event == "sweep":
+        return low < now < closes[-1]
+    if c.event == "break":
+        return bool(closes[-2] <= now < closes[-1])
+    if not (low <= now < closes[-1] and closes[-1] > opens[-1]):
+        return False
+    return any(closes[k - 1] <= level(k) < closes[k] for k in range(1, len(bars) - 1))
 
 
 def _condition_holds(c: AnyCondition, df: pd.DataFrame) -> bool:
@@ -296,6 +331,9 @@ def _evaluate_single_condition(condition: AnyCondition, frames: _Frames, i: int)
 
     if condition.type in ("book_imbalance", "max_spread"):
         return _book_condition_holds(condition, frames.book_window(i, condition.minutes))
+
+    if condition.type == "key_level":
+        return _key_level_holds(condition, frames, i)
 
     tf = _value(condition.timeframe)
     df = frames.window(tf, i)

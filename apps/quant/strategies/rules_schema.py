@@ -12,7 +12,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ── Enumerations ──────────────────────────────────────────────────────────────
@@ -251,6 +251,31 @@ class MaxSpreadCondition(BaseModel):
     minutes: int = Field(default=5, ge=2, le=240)
 
 
+# ── Key levels ────────────────────────────────────────────────────────────────
+
+
+class KeyLevelCondition(BaseModel):
+    """
+    What the signal candle did at a level of a higher timeframe. The level is the
+    highest high (resistance) or lowest low (support) of the last `lookback`
+    candles of `timeframe` that had closed before the signal candle opened, so
+    timeframe 1d with lookback 1 is the previous day's high and low.
+
+      break   long: the first close above resistance       short: the first close below support
+      retest  long: broke resistance in the last `within` candles, now dips to it
+              and closes above it as a rising candle       short: mirrored at support
+      sweep   long: trades below support, closes above it  short: mirrored at resistance
+
+    False when the level's candles are missing.
+    """
+    type: Literal["key_level"]
+    event: Literal["break", "retest", "sweep"]
+    direction: Literal["long", "short"]
+    lookback: int = Field(default=1, ge=1, le=200)
+    within: int = Field(default=16, ge=1, le=100)      # signal candles; only for retest
+    timeframe: TimeframeLabel = TimeframeLabel.D1
+
+
 # Discriminated union — pydantic resolves the correct model via the `type` field
 AnyCondition = Annotated[
     Union[
@@ -272,6 +297,7 @@ AnyCondition = Annotated[
         VolumeDeltaCondition,
         BookImbalanceCondition,
         MaxSpreadCondition,
+        KeyLevelCondition,
     ],
     Field(discriminator="type"),
 ]
@@ -377,3 +403,12 @@ class StrategyRulesJSON(BaseModel):
     min_atr_filter: Optional[float] = None        # skip if ATR < this value
     # Same as a max_spread condition: a fraction of price, 0.001 = 0.1 %
     max_spread_pct: Optional[float] = Field(default=None, gt=0, le=0.05)
+
+    @model_validator(mode="after")
+    def _levels_are_not_below_the_signal_timeframe(self) -> "StrategyRulesJSON":
+        order = list(TimeframeLabel)
+        signal = self.timeframes.signal_tf
+        for c in [*self.htf_conditions, *self.mtf_conditions, *self.ltf_conditions]:
+            if c.type == "key_level" and order.index(c.timeframe) < order.index(signal):
+                raise ValueError(f"key_level timeframe {c.timeframe.value} is below the signal timeframe {signal.value}")
+        return self

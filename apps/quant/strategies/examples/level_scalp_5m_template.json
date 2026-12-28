@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "description": "UNTESTED template: 4h level, 5m entry, confirmed by order book and volume delta. It cannot be judged before the order book has been recorded for long enough.",
+  "timeframes": { "htf": "4h", "mtf": "1h", "ltf": "5m", "signal_tf": "5m" },
+  "entry": { "direction": "long", "entry_type": "limit_at_close" },
+  "sl": { "method": "atr_multiple", "atr_multiple": 3 },
+  "tp": { "rr_target": 2 },
+  "htf_conditions": [
+    { "type": "ema", "period": 50, "relation": "price_above", "timeframe": "4h" }
+  ],
+  "ltf_conditions": [
+    { "type": "key_level", "event": "retest", "direction": "long", "timeframe": "4h", "lookback": 6 },
+    { "type": "volume_delta", "direction": "long", "min_ratio": 0.1, "timeframe": "5m" },
+    { "type": "book_imbalance", "direction": "long", "min_ratio": 0.2, "minutes": 5 }
+  ],
+  "max_spread_pct": 0.0002,
+  "costs": { "market": "futures_maker" }
+}
