@@ -3,27 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '../stores/auth.store';
-import { apiRequest } from '../lib/api';
+import { AccountResponse, apiRequest, refreshSession } from '../lib/api';
 import { UserRole } from '@quant-os/shared-types';
 import { Loader2 } from 'lucide-react';
-
-interface RefreshResponse {
-  access_token: string;
-  user: {
-    id: string;
-    name: string;
-    email: string;
-    role: string;
-  };
-}
-
-interface MeResponse {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  last_login_at?: string;
-}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -34,47 +16,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     async function verifySession() {
       setLoading(true);
-      const token = useAuthStore.getState().accessToken;
-      
       try {
-        if (token) {
-          try {
-            // Verify existing token
-            const me = await apiRequest<MeResponse>('/auth/me');
-            if (me) {
-              setAuth({
-                id: me.id,
-                name: me.name,
-                email: me.email,
-                role: me.role as UserRole
-              }, token);
-              setLoading(false);
-              setIsReady(true);
-              return;
-            }
-          } catch (err) {
-            // Token expired or invalid, proceed to refresh
+        if (useAuthStore.getState().accessToken) {
+          // Renews an expired token by itself, so read the token again afterwards.
+          const me = await apiRequest<AccountResponse>('/auth/me');
+          const token = useAuthStore.getState().accessToken;
+          if (token) {
+            setAuth({ id: me.id, name: me.name, email: me.email, role: me.role as UserRole }, token);
           }
-        }
-
-        // Hitting refresh to recover session
-        const data = await apiRequest<RefreshResponse>('/auth/refresh', { method: 'POST' }, true);
-        if (data && data.access_token) {
-          // fetch /auth/me for full fresh details
-          const me = await apiRequest<MeResponse>('/auth/me');
-          if (me) {
-            setAuth({
-              id: me.id,
-              name: me.name,
-              email: me.email,
-              role: me.role as UserRole
-            }, data.access_token);
-          }
-        } else {
+        } else if (!(await refreshSession())) {
           clearAuth();
         }
       } catch {
-        clearAuth();
+        // A refused session is already cleared. Anything else is a connection
+        // problem, which must not sign the user out.
       } finally {
         setLoading(false);
         setIsReady(true);
