@@ -23,7 +23,7 @@ from loguru import logger
 
 from apps.quant.config.pairs import PAIRS, DataSource
 from apps.quant.data.storage import get_latest_ohlcv
-from apps.quant.strategies.rule_evaluator import SignalCandidate, evaluate_rules
+from apps.quant.strategies.rule_evaluator import EVAL_BARS, SignalCandidate, evaluate_rules
 from apps.quant.strategies.rules_schema import StrategyRulesJSON
 
 TIMEFRAME_DELTA: dict[str, timedelta] = {
@@ -36,7 +36,7 @@ TIMEFRAME_DELTA: dict[str, timedelta] = {
     "1w": timedelta(weeks=1),
 }
 
-DEFAULT_BARS = 300
+DEFAULT_BARS = EVAL_BARS
 
 
 def tf_value(label: object) -> str:
@@ -54,6 +54,12 @@ def parse_rules(rules_json: object) -> StrategyRulesJSON | None:
         return None
 
 
+def condition_timeframes(rules: StrategyRulesJSON) -> set[str]:
+    """Timeframes the strategy's conditions read."""
+    conditions = [*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions]
+    return {tf_value(c.timeframe) for c in conditions if hasattr(c, "timeframe")}
+
+
 async def load_df_map(
     pair: str, rules: StrategyRulesJSON, bars: int = DEFAULT_BARS
 ) -> dict[str, pd.DataFrame]:
@@ -62,7 +68,7 @@ async def load_df_map(
         tf_value(rules.timeframes.signal_tf),
         tf_value(rules.timeframes.mtf),
         tf_value(rules.timeframes.htf),
-    }
+    } | condition_timeframes(rules)
     df_map: dict[str, pd.DataFrame] = {}
     for tf in timeframes:
         df = await get_latest_ohlcv(pair, tf, limit=bars)
@@ -131,6 +137,6 @@ def evaluate_latest_bar(
     extended = dict(df_map)
     extended[signal_tf] = pd.concat([df_signal, placeholder])
 
-    candidates = evaluate_rules(extended, rules, pair, min_rr)
+    candidates = evaluate_rules(extended, rules, pair, min_rr, start=last_time)
     latest = [c for c in candidates if c.candle_index == last_index]
     return latest[0] if latest else None

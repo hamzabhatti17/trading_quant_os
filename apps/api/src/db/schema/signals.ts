@@ -1,6 +1,7 @@
 import { index, pgTable, uuid, varchar, integer, numeric, boolean, timestamp, text } from 'drizzle-orm/pg-core';
 import { sql, desc } from 'drizzle-orm';
 
+import { backtestRuns } from './backtest-runs';
 import { assetClassEnum, signalTypeEnum, signalStatusEnum, signalOutcomeEnum } from './enums';
 import { strategies } from './strategies';
 
@@ -41,7 +42,9 @@ export const signals = pgTable('signals', {
   actual_pnl: numeric('actual_pnl', { precision: 20, scale: 8 }),
   triggered_at: timestamp('triggered_at', { withTimezone: true }).notNull().defaultNow(),
   executed_at: timestamp('executed_at', { withTimezone: true }),
-  closed_at: timestamp('closed_at', { withTimezone: true })
+  closed_at: timestamp('closed_at', { withTimezone: true }),
+  // Set on trades the backtester wrote; empty on paper, live and hand-entered signals.
+  backtest_run_id: uuid('backtest_run_id').references(() => backtestRuns.id, { onDelete: 'cascade' })
 }, (table) => {
   return {
     idxSignalsStrategyId: index('idx_signals_strategy_id').on(table.strategy_id),
@@ -54,6 +57,7 @@ export const signals = pgTable('signals', {
     idxSignalsStrategySession: index('idx_signals_strategy_session').on(table.strategy_id, table.session),
     idxSignalsClosedAt: index('idx_signals_closed_at').on(table.closed_at).where(sql`closed_at IS NOT NULL`),
     idxSignalsTypeOutcome: index('idx_signals_type_outcome').on(table.type, table.outcome).where(sql`outcome IS NOT NULL`),
+    idxSignalsBacktestRun: index('idx_signals_backtest_run').on(table.backtest_run_id).where(sql`backtest_run_id IS NOT NULL`),
     idxSignalsExpiry: index('idx_signals_expiry').on(table.triggered_at, table.expiry_minutes).where(sql`status IN ('generated','ai_analyzed','pending_review')`)
   };
 });

@@ -1,12 +1,10 @@
-import { timingSafeEqual } from 'crypto';
-
 import { ApiResponse } from '@quant-os/shared-types';
 import { and, count, eq, max, sql } from 'drizzle-orm';
 import { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { config } from '../../config';
 import { marketData } from '../../db/schema';
+import { hasValidInternalKey } from '../../utils/internal-auth';
 
 /**
  * Market data ingest — push endpoint for external candle feeders.
@@ -62,14 +60,6 @@ const LatestQuery = z.object({
 
 type IngestResult = { pair: string; timeframe: string; received: number; written: number };
 type LatestResult = { pair: string; timeframe: string; latest: string | null; count: number };
-
-function hasValidInternalKey(request: FastifyRequest): boolean {
-  const provided = request.headers['x-internal-key'];
-  if (typeof provided !== 'string') return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(config.INTERNAL_API_KEY);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 function unauthorized(request: FastifyRequest, reply: FastifyReply): ApiResponse<null> {
   reply.status(401);

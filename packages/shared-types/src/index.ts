@@ -6,3 +6,4 @@ export * from './api.types';
 export * from './queue.types';
 export * from './socket.types';
 export * from './auth.types';
+export * from './gate.types';

@@ -1,195 +1,189 @@
 """
-Main backtest orchestrator.
+Backtest orchestrator.
 
-Pipeline:
-1. Loads multi-timeframe OHLCV from DB (with warmup buffer)
-2. Evaluates rules using rule_evaluator  → list[SignalCandidate]
-3. Simulates trades using trade_simulator → list[SimulatedTrade]
-4. Generates report using report_generator → BacktestReport
-5. Stores each trade as a backtest signal via API
-6. Returns BacktestReport
+1. Loads the candles every rule needs, plus the bars that warm up the indicators
+2. Finds signals with the same evaluator live scanning uses
+3. Simulates one trade at a time with fees, slippage and funding
+4. Builds the report, the robustness checks and the promotion verdict
+
+Steps 2-4 are pure CPU work and run in a separate process: this process also
+runs the live candle stream, which must not stall while a backtest runs.
 """
 
-from datetime import datetime, timezone, timedelta
-from typing import Callable, Awaitable
+from __future__ import annotations
 
+import asyncio
+import math
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Awaitable, Callable
+
+import pandas as pd
 from loguru import logger
+from pydantic import ValidationError
 
 from apps.quant.data.storage import get_ohlcv
-from apps.quant.utils.api_client import post_signal, get_strategy
-from apps.quant.strategies.rule_evaluator import evaluate_rules
-from apps.quant.strategies.rules_schema import StrategyRulesJSON
+from apps.quant.engines.costs import resolve_costs
+from apps.quant.engines.report_generator import BacktestReport, generate_report
+from apps.quant.engines.robustness import Thresholds, analyse, judge
 from apps.quant.engines.trade_simulator import simulate_trades
-from apps.quant.engines.report_generator import generate_report, BacktestReport
-from apps.quant.config.pairs import PAIRS
+from apps.quant.strategies.live_eval import TIMEFRAME_DELTA, condition_timeframes, tf_value
+from apps.quant.strategies.rule_evaluator import EVAL_BARS, evaluate_rules, ignored_rules
+from apps.quant.strategies.rules_schema import StrategyRulesJSON
 
-
-# Re-export so route modules can import BacktestReport from this module
-__all__ = ["run_backtest", "BacktestReport"]
+__all__ = ["BacktestReport", "StrategySnapshot", "compute_backtest", "run_backtest"]
 
 ProgressCallback = Callable[[int, str], Awaitable[None]]
 
+OHLCV = ["open", "high", "low", "close", "volume"]
+MIN_WARMUP_BARS = 50
+MAX_SIGNAL_CANDLES = 400_000        # about four years of 5m candles
 
-async def run_backtest(
-    strategy_id: str,
+_one_at_a_time = asyncio.Lock()
+
+
+@dataclass(frozen=True)
+class StrategySnapshot:
+    """The strategy's settings at the moment the backtest was requested."""
+
+    id: str
+    name: str
+    rules_json: dict
+    min_rr_to_generate: float
+    signal_expiry_minutes: int
+    min_winrate: float
+    min_profit_factor: float
+    max_drawdown: float
+
+
+def _first_usable_time(df_map: dict[str, pd.DataFrame], rules: StrategyRulesJSON) -> pd.Timestamp:
+    """Earliest time at which every condition has enough candles behind it."""
+    needed = {tf_value(rules.timeframes.signal_tf): MIN_WARMUP_BARS}
+    for c in (*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions):
+        if hasattr(c, "timeframe"):
+            tf = tf_value(c.timeframe)
+            bars = max(getattr(c, "period", 0), getattr(c, "lookback", 0))
+            needed[tf] = max(needed.get(tf, MIN_WARMUP_BARS), bars)
+    starts = []
+    for tf, bars in needed.items():
+        index = df_map[tf].index
+        if len(index) <= bars:
+            raise ValueError(f"Only {len(index)} {tf} candles stored; the rules need more than {bars}")
+        starts.append(index[bars])
+    return max(starts)
+
+
+def _parse_rules(rules_json: dict) -> StrategyRulesJSON:
+    """Validate the rules; the error is shown to the user, so it names only the bad fields."""
+    try:
+        return StrategyRulesJSON.model_validate(rules_json)
+    except ValidationError as e:
+        problems = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors()[:5])
+        raise ValueError(f"The strategy's rules are not valid. {problems}") from None
+
+
+def compute_backtest(
+    strategy: StrategySnapshot,
     pair: str,
-    start_date: str,                    # ISO date string: "2020-01-01"
-    end_date: str,                      # ISO date string: "2024-12-31"
-    timeframe: str = "1h",
+    df_map: dict[str, pd.DataFrame],
+    start: datetime,
+    end: datetime,
+    now: datetime,
     initial_capital: float = 10_000.0,
     risk_per_trade: float = 0.01,
-    simulated_spread_pct: float = 0.0002,
-    simulated_slippage_pct: float = 0.0001,
-    expiry_candles: int = 48,
-    progress_cb: ProgressCallback | None = None,
+    market: str | None = None,
 ) -> BacktestReport:
-    """
-    Run a complete backtest for one strategy on one pair.
+    """The whole backtest on candles already loaded. Has no side effects."""
+    rules = _parse_rules(strategy.rules_json)
+    signal_tf = tf_value(rules.timeframes.signal_tf)
+    candle = TIMEFRAME_DELTA[signal_tf]
+    df_signal = df_map[signal_tf]
+    costs = resolve_costs(rules, pair, market)
 
-    Returns a :class:`~apps.quant.engines.report_generator.BacktestReport`.
-    Each resolved trade is stored as a ``type='backtest'`` signal via the
-    central API for historical analysis in the dashboard.
-    """
+    # What was really tested can be shorter than what was asked for.
+    start = max(start, _first_usable_time(df_map, rules).to_pydatetime())
+    end = min(end, (df_signal.index[-1] + candle).to_pydatetime())
+    if start >= end:
+        raise ValueError(f"No {signal_tf} candles for {pair} in this period after indicator warm-up")
 
-    async def _progress(pct: int, msg: str) -> None:
-        logger.info(f"Backtest [{strategy_id}/{pair}] {pct}% — {msg}")
-        if progress_cb:
-            await progress_cb(pct, msg)
-
-    await _progress(0, "Loading strategy config")
-
-    # ── 1. Fetch strategy from central API ───────────────────────────────────
-    strategy = await get_strategy(strategy_id)
-    if not strategy:
-        raise ValueError(f"Strategy {strategy_id} not found")
-
-    rules_json_raw = strategy.get("rules_json", {})
-    if not rules_json_raw:
-        raise ValueError(f"Strategy {strategy_id} has no rules_json configured")
-
-    rules        = StrategyRulesJSON.model_validate(rules_json_raw)
-    strategy_name = strategy.get("name", "Unknown")
-    min_rr        = float(strategy.get("min_rr_to_generate", 2.0))
-    expiry_min    = int(strategy.get("signal_expiry_minutes", 240))
-
-    await _progress(5, "Loading market data from DB")
-
-    # ── 2. Load OHLCV for all required timeframes ─────────────────────────────
-    start_dt = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
-    end_dt   = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc)
-
-    # Extra warmup window so indicators have stable values at start_date
-    _warmup_days = {"1h": 3, "4h": 12, "1d": 50}
-    warmup_days  = _warmup_days.get(timeframe, 3)
-    load_start   = start_dt - timedelta(days=warmup_days)
-
-    # Collect the three timeframes referenced by the strategy
-    signal_tf_label = rules.timeframes.signal_tf
-    htf_label       = rules.timeframes.htf
-    mtf_label       = rules.timeframes.mtf
-    signal_tf = signal_tf_label.value if hasattr(signal_tf_label, "value") else str(signal_tf_label)
-    htf_tf    = htf_label.value        if hasattr(htf_label,       "value") else str(htf_label)
-    mtf_tf    = mtf_label.value        if hasattr(mtf_label,       "value") else str(mtf_label)
-
-    required_tfs: set[str] = {signal_tf, htf_tf, mtf_tf}
-
-    # get_ohlcv manages its own DB session when db_session=None
-    df_map: dict[str, object] = {}
-    for tf in required_tfs:
-        df = await get_ohlcv(pair, tf, load_start, end_dt)
-        if df.empty:
-            logger.warning(f"No data for {pair} {tf} — some conditions may be skipped")
-        else:
-            df_map[tf] = df
-            logger.info(f"Loaded {len(df):,} candles for {pair} {tf}")
-
-    if signal_tf not in df_map or df_map[signal_tf].empty:
-        raise ValueError(
-            f"No signal-timeframe ({signal_tf}) data for {pair} — run data sync first"
-        )
-
-    total_candles = sum(len(v) for v in df_map.values())
-    await _progress(15, f"Loaded {total_candles:,} candles across {len(df_map)} timeframes")
-
-    # ── 3. Evaluate strategy rules → signal candidates ────────────────────────
-    await _progress(20, "Evaluating strategy rules")
-    candidates = evaluate_rules(df_map, rules, pair, min_rr)
-    await _progress(35, f"Found {len(candidates)} signal candidates")
-
-    if not candidates:
-        logger.warning(f"No candidates found for {pair} — check rules or date range")
-
-    # ── 4. Simulate trades → walk-forward outcome for each candidate ──────────
-    await _progress(40, "Simulating trades")
-    trades = simulate_trades(
-        candidates,
-        df_map[signal_tf],
-        expiry_candles=expiry_candles,
-        spread_pct=simulated_spread_pct,
-        slippage_pct=simulated_slippage_pct,
-    )
-    await _progress(65, f"Simulated {len(trades)} trades")
-
-    # ── 5. Store each trade as a backtest signal via API ──────────────────────
-    await _progress(70, "Storing trades to signals DB")
-    asset_class  = PAIRS[pair].asset_class.value if pair in PAIRS else "crypto"
-    stored_count = 0
-
-    for idx, trade in enumerate(trades):
-        signal_data = {
-            "strategy_id":      strategy_id,
-            "strategy_version": strategy.get("version", 1),
-            "asset_class":      asset_class,
-            "pair":             pair,
-            "type":             "backtest",
-            "direction":        trade.direction,
-            "entry_price":      trade.entry_price,
-            "sl_price":         trade.sl_price,
-            "tp_price":         trade.tp_price,
-            "planned_rr":       trade.planned_rr,
-            "actual_rr":        trade.actual_rr,
-            "session":          trade.session,
-            "market_regime":    trade.market_regime,
-            "htf_bias":         trade.htf_bias,
-            "expiry_minutes":   expiry_min,
-            "outcome":          trade.outcome if trade.outcome in ("win", "loss") else None,
-            "max_favorable_r":  trade.max_favorable_r,
-            "max_adverse_r":    trade.max_adverse_r,
-            "actual_pnl":       trade.pnl_r * risk_per_trade * initial_capital,
-            "triggered_at":     trade.entry_time.isoformat(),
-            "closed_at":        trade.exit_time.isoformat() if trade.exit_time else None,
-        }
-        try:
-            await post_signal(signal_data)
-            stored_count += 1
-        except Exception as e:
-            logger.warning(f"Failed to store trade {idx}: {e}")
-
-        if idx > 0 and idx % 100 == 0:
-            pct = 70 + int((idx / max(len(trades), 1)) * 20)
-            await _progress(pct, f"Stored {stored_count}/{len(trades)} trades")
-
-    await _progress(90, f"Stored {stored_count} trades. Generating report…")
-
-    # ── 6. Generate full backtest report ──────────────────────────────────────
-    start_actual = start_dt.strftime("%Y-%m-%d")
-    end_actual   = end_dt.strftime("%Y-%m-%d")
+    candidates = evaluate_rules(df_map, rules, pair, strategy.min_rr_to_generate, start=start)
+    expiry_candles = max(1, math.ceil(timedelta(minutes=strategy.signal_expiry_minutes) / candle))
+    trades = simulate_trades(candidates, df_signal, expiry_candles, costs, candle / timedelta(hours=1))
 
     report = generate_report(
         trades=trades,
-        strategy_id=strategy_id,
-        strategy_name=strategy_name,
+        strategy_id=strategy.id,
+        strategy_name=strategy.name,
         pair=pair,
         timeframe=signal_tf,
-        start_date=start_actual,
-        end_date=end_actual,
+        start_date=start.date().isoformat(),
+        end_date=end.date().isoformat(),
         initial_capital=initial_capital,
         risk_per_trade=risk_per_trade,
     )
-
-    await _progress(
-        100,
-        f"Complete — {report.total_trades} trades, "
-        f"WR={report.win_rate:.1%}, PF={report.profit_factor:.2f}",
+    report.expiry_candles = expiry_candles
+    report.costs = costs.as_dict()
+    report.robustness = analyse(trades, start, end, risk_per_trade)
+    report.verdict = judge(
+        trades, start, end, now,
+        Thresholds(strategy.min_winrate, strategy.min_profit_factor, strategy.max_drawdown),
+        ignored_rules(rules),
     )
+    report.official = costs == resolve_costs(rules, pair)
+    return report
+
+
+async def run_backtest(
+    strategy: StrategySnapshot,
+    pair: str,
+    start_date: str,
+    end_date: str,
+    initial_capital: float = 10_000.0,
+    risk_per_trade: float = 0.01,
+    market: str | None = None,
+    progress_cb: ProgressCallback | None = None,
+) -> BacktestReport:
+    """Run one strategy on one pair. Dates are ISO days; the end day is included."""
+
+    async def progress(pct: int, msg: str) -> None:
+        logger.info(f"Backtest [{strategy.id}/{pair}] {pct}% — {msg}")
+        if progress_cb:
+            await progress_cb(pct, msg)
+
+    rules = _parse_rules(strategy.rules_json)
+    signal_tf = tf_value(rules.timeframes.signal_tf)
+    start = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+    end = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    if (end - start) / TIMEFRAME_DELTA[signal_tf] > MAX_SIGNAL_CANDLES:
+        raise ValueError(f"Period too long for {signal_tf} candles: choose a shorter one")
+
+    if _one_at_a_time.locked():
+        await progress(0, "Waiting for another backtest to finish")
+    async with _one_at_a_time:
+        await progress(5, "Loading candles")
+        required = condition_timeframes(rules) | {signal_tf}
+        optional = {tf_value(rules.timeframes.htf)} - required      # only labels trades with a bias
+        df_map: dict[str, pd.DataFrame] = {}
+        for tf in sorted(required | optional):
+            warmup = EVAL_BARS * TIMEFRAME_DELTA[tf]
+            df = await get_ohlcv(pair, tf, start - warmup, end - timedelta(seconds=1))
+            if not df.empty:
+                df_map[tf] = df[OHLCV].astype(float)
+            elif tf in required:
+                raise ValueError(f"No {tf} candles stored for {pair}, and the rules need them")
+
+        total = sum(len(df) for df in df_map.values())
+        await progress(20, f"Testing the rules on {total:,} candles")
+
+        # A process per run: nothing stays behind when the engine restarts.
+        context = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
+            report = await asyncio.get_running_loop().run_in_executor(
+                pool, compute_backtest, strategy, pair, df_map, start, end,
+                datetime.now(timezone.utc), initial_capital, risk_per_trade, market,
+            )
+
+    await progress(95, f"Saving {report.total_trades} trades")
     return report

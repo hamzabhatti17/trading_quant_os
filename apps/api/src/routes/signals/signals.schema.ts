@@ -57,6 +57,8 @@ export const UpdateSignalStatusBody = z.object({
 export const RecordOutcomeBody = z.object({
   outcome: z.nativeEnum(SignalOutcome),
   actual_pnl: z.number().optional().nullable(),
+  // Result in R after costs; worked out from close_price when left out.
+  actual_rr: z.number().finite().optional().nullable(),
   human_notes: z.string().optional().nullable(),
   close_price: z.number().positive().optional().nullable(),
 });

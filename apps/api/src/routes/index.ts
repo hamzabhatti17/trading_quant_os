@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 
 import { authRoutes } from './auth/auth.routes';
 import { aiRoutes } from './ai/ai.routes';
+import { backtestResultsRoutes } from './backtest/backtest-results.routes';
 import { backtestRoutes } from './backtest/backtest.routes';
 import { chartsRoutes } from './charts/charts.routes';
 import { newsRoutes } from './news/news.routes';
@@ -28,6 +29,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(strategiesRoutes, { prefix: '/strategies' });
   await app.register(signalsRoutes, { prefix: '/signals' });
   await app.register(backtestRoutes, { prefix: '/backtest' });
+  // Finished runs pushed by the quant engine — x-internal-key auth, no JWT
+  await app.register(backtestResultsRoutes, { prefix: '/backtest' });
   await app.register(chartsRoutes, { prefix: '/charts' });
   await app.register(aiRoutes, { prefix: '/ai' });
   // Economic calendar, crypto headlines and the per-pair news verdict

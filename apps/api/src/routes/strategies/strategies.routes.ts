@@ -1,6 +1,8 @@
-import { ApiResponse, Strategy, StrategyHealthMetrics } from '@quant-os/shared-types';
+import { ApiResponse, Strategy, StrategyGate, StrategyHealthMetrics } from '@quant-os/shared-types';
 import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+
+import { PromotionGateService } from '../../services/promotion-gate.service';
 
 import {
   CreateStrategyBody,
@@ -242,6 +244,14 @@ export const strategiesRoutes: FastifyPluginAsync = async (app: FastifyInstance)
       data: updated,
       requestId: request.id,
     };
+    return response;
+  });
+
+  // GET /:id/gate - What the strategy still needs before it can be promoted
+  app.get<{ Params: z.infer<typeof ParamsWithId> }>('/:id/gate', async (request) => {
+    const { id } = ParamsWithId.parse(request.params);
+    const gate = await new PromotionGateService(request.server.db).evaluate(id);
+    const response: ApiResponse<StrategyGate> = { success: true, data: gate, requestId: request.id };
     return response;
   });
 

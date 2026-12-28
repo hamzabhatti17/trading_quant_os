@@ -1,25 +1,31 @@
 """
-Trade simulator: given a list of SignalCandidates and the OHLCV DataFrame,
-walks forward candle-by-candle to determine outcome of each trade.
-Returns a list of SimulatedTrade with all metadata for the report.
+Trade simulator: walks forward from each signal candle to find how the trade ended.
+
+The rules match forward testing:
+
+  * one open trade at a time; signals that fire while it is open are ignored
+  * stop and target in the same candle count as a stop
+  * a candle that opens beyond the stop exits at that open, not at the stop
+  * a trade that reaches its expiry closes at that candle's close and keeps its
+    real profit or loss
+  * fees, slippage and funding are taken off every trade
 """
 
-import pandas as pd
-import numpy as np
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
+
+import pandas as pd
 from loguru import logger
 
+from apps.quant.engines.costs import TradingCosts
 from apps.quant.strategies.rule_evaluator import SignalCandidate
-from apps.quant.config.pairs import PAIRS
-
-
-# ── SimulatedTrade ─────────────────────────────────────────────────────────────
 
 
 @dataclass
 class SimulatedTrade:
-    """Complete record of one simulated backtest trade."""
+    """Complete record of one simulated backtest trade. R = distance from entry to stop."""
 
     pair:               str
     direction:          str
@@ -27,14 +33,16 @@ class SimulatedTrade:
     sl_price:           float
     tp_price:           float
     planned_rr:         float
-    actual_rr:          float | None
-    entry_time:         datetime
-    exit_time:          datetime | None
-    exit_price:         float | None
-    outcome:            str           # "win" | "loss" | "expired"
-    pnl_r:              float         # P&L in R multiples (+3.0 = 3R win, -1.0 = 1R loss)
-    max_favorable_r:    float         # highest R reached before exit
-    max_adverse_r:      float         # worst R against before recovery
+    actual_rr:          float         # same as pnl_r
+    entry_time:         datetime      # open of the first candle after the signal
+    exit_time:          datetime      # open of the candle the trade ended in
+    exit_price:         float
+    outcome:            str           # how it ended: "win" (target) | "loss" (stop) | "expired"
+    pnl_r:              float         # after costs
+    gross_r:            float         # before costs
+    cost_r:             float
+    max_favorable_r:    float         # best R seen before the exit
+    max_adverse_r:      float         # worst R against the trade
     session:            str
     market_regime:      str
     htf_bias:           str
@@ -42,180 +50,96 @@ class SimulatedTrade:
     indicator_snapshot: dict = field(default_factory=dict)
 
 
-# ── Simulator ─────────────────────────────────────────────────────────────────
-
-
 def simulate_trades(
     candidates:     list[SignalCandidate],
-    df_signal:      pd.DataFrame,       # signal timeframe OHLCV with DatetimeIndex
-    expiry_candles: int   = 48,         # expire after this many candles (48 × 1h = 2 days)
-    spread_pct:     float = 0.0002,     # simulated spread as % of price
-    slippage_pct:   float = 0.0001,     # slippage on entry as % of price
-    max_concurrent: int   = 1,          # reserved — per-pair concurrency limit
+    df_signal:      pd.DataFrame,
+    expiry_candles: int,
+    costs:          TradingCosts,
+    candle_hours:   float,
 ) -> list[SimulatedTrade]:
     """
-    Walk-forward trade simulation.
+    Simulate *candidates* (in time order) on the signal timeframe's candles.
 
-    For each :class:`~apps.quant.strategies.rule_evaluator.SignalCandidate`,
-    the simulator:
-
-    1. Adjusts the entry price for spread and slippage.
-    2. Iterates forward over up to *expiry_candles* bars.
-    3. On each bar checks whether SL or TP is hit (intra-candle high/low).
-    4. When both are hit on the same bar the TP is taken (optimistic, standard
-       for hourly charts where exact fill order is unknown).
-    5. Records max-favorable and max-adverse excursion in R units.
-    6. Marks unresolved trades as ``"expired"`` with ``pnl_r = 0``.
-
-    Parameters
-    ----------
-    candidates:
-        Signals produced by :func:`~apps.quant.strategies.rule_evaluator.evaluate_rules`.
-    df_signal:
-        OHLCV DataFrame for the signal timeframe, indexed by UTC timestamps,
-        with columns ``open``, ``high``, ``low``, ``close``, ``volume``.
-    expiry_candles:
-        Maximum bars to hold the trade before expiring it.
-    spread_pct:
-        One-way spread expressed as a fraction of price (e.g. 0.0002 = 0.02%).
-    slippage_pct:
-        Additional slippage on entry as a fraction of price.
-    max_concurrent:
-        Reserved for future use; currently has no effect on simulation logic.
-
-    Returns
-    -------
-    list[SimulatedTrade]
-        One record per candidate, in the same order as *candidates*.
+    A maker entry is a resting order at the entry price: it only fills if the
+    next candle trades through it, and that candle cannot also hit the target,
+    because the high may have come before the fill.
     """
+    opens = df_signal["open"].to_numpy(float)
+    highs = df_signal["high"].to_numpy(float)
+    lows = df_signal["low"].to_numpy(float)
+    closes = df_signal["close"].to_numpy(float)
+    times = df_signal.index
+
     trades: list[SimulatedTrade] = []
+    busy_until = -1          # candle in which the previous trade ended
+    unfilled = 0
 
     for cand in candidates:
-        i         = cand.candle_index
-        direction = cand.direction
-
-        # ── Apply spread + slippage to entry ─────────────────────────────────
-        spread_val = cand.entry_price * spread_pct
-        if direction == "long":
-            entry_actual = cand.entry_price + spread_val + (cand.entry_price * slippage_pct)
-        else:
-            entry_actual = cand.entry_price - spread_val - (cand.entry_price * slippage_pct)
-
-        sl      = cand.sl_price
-        tp      = cand.tp_price
-        sl_dist = abs(entry_actual - sl)
-
-        if sl_dist <= 0:
-            logger.debug(
-                f"[{cand.pair}] Skipping candidate at index {i} — zero SL distance after "
-                f"spread/slippage adjustment (entry={entry_actual:.8f}, sl={sl:.8f})"
-            )
+        i = cand.candle_index
+        if i < busy_until or i + 1 >= len(df_signal):
             continue
 
-        # ── Walk forward ──────────────────────────────────────────────────────
-        max_favorable_r  = 0.0
-        max_adverse_r    = 0.0
-        outcome          = "expired"
-        exit_price: float | None       = None
-        exit_time:  datetime | None    = None
-        exit_candle_idx: int | None    = None
+        entry, sl, tp = cand.entry_price, cand.sl_price, cand.tp_price
+        side = 1 if cand.direction == "long" else -1
+        risk = (entry - sl) * side
+        if risk <= 0:
+            continue
 
-        end_idx = min(i + 1 + expiry_candles, len(df_signal))
+        first = i + 1
+        if costs.maker_entry:
+            filled = lows[first] < entry if side == 1 else highs[first] > entry
+            if not filled:
+                unfilled += 1
+                continue
 
-        for j in range(i + 1, end_idx):
-            candle = df_signal.iloc[j]
-            high   = float(candle["high"])
-            low    = float(candle["low"])
-
-            # Intra-candle excursion in R units
-            if direction == "long":
-                favorable_r = (high        - entry_actual) / sl_dist
-                adverse_r   = (entry_actual - low)         / sl_dist
-            else:
-                favorable_r = (entry_actual - low)         / sl_dist
-                adverse_r   = (high        - entry_actual) / sl_dist
-
-            max_favorable_r = max(max_favorable_r, favorable_r)
-            max_adverse_r   = max(max_adverse_r,   adverse_r)
-
-            # ── Hit detection (intra-candle) ──────────────────────────────────
-            sl_hit = (direction == "long"  and low  <= sl) or \
-                     (direction == "short" and high >= sl)
-            tp_hit = (direction == "long"  and high >= tp) or \
-                     (direction == "short" and low  <= tp)
-
-            raw_ts   = df_signal.index[j]
-            bar_time = (
-                raw_ts.to_pydatetime()
-                if isinstance(raw_ts, pd.Timestamp)
-                else raw_ts
-            ).replace(tzinfo=timezone.utc)
-
-            if tp_hit and sl_hit:
-                # Both hit on the same candle — TP assumed first (optimistic/standard).
-                # For conservative mode swap to SL first.
-                outcome         = "win"
-                exit_price      = tp
-                exit_time       = bar_time
-                exit_candle_idx = j
+        last = min(i + expiry_candles, len(df_signal) - 1)
+        outcome, exit_price, j = "expired", closes[last], last
+        best = worst = 0.0
+        for k in range(first, last + 1):
+            good, bad = (highs[k], lows[k]) if side == 1 else (lows[k], highs[k])
+            worst = max(worst, (entry - bad) * side / risk)
+            if (bad - sl) * side <= 0:
+                gapped = (opens[k] - sl) * side < 0
+                outcome, exit_price, j = "loss", opens[k] if gapped else sl, k
                 break
-            elif tp_hit:
-                outcome         = "win"
-                exit_price      = tp
-                exit_time       = bar_time
-                exit_candle_idx = j
-                break
-            elif sl_hit:
-                outcome         = "loss"
-                exit_price      = sl
-                exit_time       = bar_time
-                exit_candle_idx = j
+            best = max(best, (good - entry) * side / risk)
+            if (good - tp) * side >= 0 and not (costs.maker_entry and k == first):
+                outcome, exit_price, j = "win", tp, k
                 break
 
-        # ── P&L in R ──────────────────────────────────────────────────────────
-        if exit_price is not None and sl_dist > 0:
-            if direction == "long":
-                actual_rr = (exit_price - entry_actual) / sl_dist
-            else:
-                actual_rr = (entry_actual - exit_price) / sl_dist
-        else:
-            actual_rr = None
-
-        pnl_r = actual_rr if actual_rr is not None else 0.0
-
-        candles_in = (
-            (exit_candle_idx - i) if exit_candle_idx is not None else expiry_candles
-        )
+        held = j - i
+        gross_r = float((exit_price - entry) * side / risk)
+        cost_r = float(costs.cost_per_unit(entry, exit_price, outcome == "win", held * candle_hours) / risk)
+        busy_until = j
 
         trades.append(
             SimulatedTrade(
-                pair               = cand.pair,
-                direction          = direction,
-                entry_price        = round(entry_actual, 8),
-                sl_price           = round(sl, 8),
-                tp_price           = round(tp, 8),
-                planned_rr         = cand.planned_rr,
-                actual_rr          = round(actual_rr, 4) if actual_rr is not None else None,
-                entry_time         = cand.signal_time,
-                exit_time          = exit_time,
-                exit_price         = round(exit_price, 8) if exit_price is not None else None,
-                outcome            = outcome,
-                pnl_r              = round(pnl_r, 4),
-                max_favorable_r    = round(max_favorable_r, 4),
-                max_adverse_r      = round(max_adverse_r,   4),
-                session            = cand.session,
-                market_regime      = cand.market_regime,
-                htf_bias           = cand.htf_bias,
-                candles_in_trade   = candles_in,
-                indicator_snapshot = cand.indicator_snapshot,
+                pair=cand.pair,
+                direction=cand.direction,
+                entry_price=entry,
+                sl_price=sl,
+                tp_price=tp,
+                planned_rr=cand.planned_rr,
+                actual_rr=round(gross_r - cost_r, 4),
+                entry_time=times[first].to_pydatetime(),
+                exit_time=times[j].to_pydatetime(),
+                exit_price=round(float(exit_price), 8),
+                outcome=outcome,
+                pnl_r=round(gross_r - cost_r, 4),
+                gross_r=round(gross_r, 4),
+                cost_r=round(cost_r, 4),
+                max_favorable_r=round(float(best), 4),
+                max_adverse_r=round(float(worst), 4),
+                session=cand.session,
+                market_regime=cand.market_regime,
+                htf_bias=cand.htf_bias,
+                candles_in_trade=held,
+                indicator_snapshot=cand.indicator_snapshot,
             )
         )
 
-    wins    = sum(1 for t in trades if t.outcome == "win")
-    losses  = sum(1 for t in trades if t.outcome == "loss")
-    expired = sum(1 for t in trades if t.outcome == "expired")
     logger.info(
-        f"Trade simulation complete: {len(trades)} trades from {len(candidates)} candidates "
-        f"| W={wins} L={losses} EXP={expired}"
+        f"Trade simulation complete: {len(trades)} trades from {len(candidates)} signals "
+        f"({unfilled} maker entries never filled)"
     )
     return trades

@@ -3,9 +3,10 @@
  *
  * The shape of these objects mirrors what the Python quant engine returns
  * from `GET /backtest/{job_id}/report` and `GET /backtest/{job_id}/trades`.
- * The engine stores them in Redis (JSON-serialised) and surfaces them via
- * those two endpoints.
+ * Finished runs are stored in the database by the API.
  */
+
+import { GateCheck } from '@quant-os/shared-types';
 
 export type BacktestOutcome = 'win' | 'loss' | 'breakeven' | 'early_exit' | 'expired' | 'not_taken';
 
@@ -26,7 +27,10 @@ export interface BacktestTrade {
   planned_rr: number;
   actual_rr: number | null;
   outcome: BacktestOutcome;
+  /** Result after costs; gross_r is before costs. */
   pnl_r: number;
+  gross_r: number;
+  cost_r: number;
   session: string;
   market_regime: string;
   htf_bias: string;
@@ -34,6 +38,18 @@ export interface BacktestTrade {
   max_adverse_r: number;
   candles_in_trade: number;
 }
+
+export interface PeriodStats {
+  start: string;
+  end: string;
+  trades: number;
+  win_rate: number;
+  profit_factor: number;
+  net_r: number;
+  avg_r: number;
+}
+
+export type CostMarket = 'spot' | 'futures_taker' | 'futures_maker' | 'cfd';
 
 export interface BacktestReport {
   job_id?: string;
@@ -62,6 +78,8 @@ export interface BacktestReport {
   calmar_ratio: number;
 
   total_pnl_r: number;
+  gross_pnl_r: number;
+  total_cost_r: number;
   total_pnl_pct: number;
   final_capital: number;
 
@@ -78,6 +96,24 @@ export interface BacktestReport {
   htf_bias_stats: Record<string, BacktestBreakdownStat>;
 
   trade_count?: number;
+
+  expiry_candles: number;
+  costs: {
+    market: CostMarket;
+    entry_fee_pct: number;
+    exit_fee_pct: number;
+    exit_slippage_pct: number;
+    funding_pct_8h: number;
+  };
+  robustness: {
+    in_sample: PeriodStats;
+    out_of_sample: PeriodStats;
+    walk_forward: PeriodStats[];
+    monte_carlo: { runs: number; median_drawdown: number; p95_drawdown: number; loss_probability: number };
+  };
+  verdict: { passed: boolean; checks: GateCheck[] };
+  /** Run with the strategy's own costs, so it counts for promotion. */
+  official: boolean;
 }
 
 export interface BacktestJobStatus {
@@ -99,12 +135,9 @@ export interface BacktestRunRequest {
   pair: string;
   start_date: string;
   end_date: string;
-  timeframe: string;
   initial_capital: number;
   risk_per_trade: number;
-  simulated_spread_pct: number;
-  simulated_slippage_pct: number;
-  expiry_candles: number;
+  market?: CostMarket;
 }
 
 /**

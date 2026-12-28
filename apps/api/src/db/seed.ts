@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { logger } from '../utils/logger';
 
 import { db, pool } from './client';
-import { signals, strategies, users } from './schema';
+import { backtestRuns, signals, strategies, users } from './schema';
 
 async function seed(): Promise<void> {
   logger.info('Seeding database...');
@@ -11,6 +11,7 @@ async function seed(): Promise<void> {
     // Clean up existing data to prevent duplicate primary key/unique issues in seed runs
     logger.info('Cleaning up existing data...');
     await db.delete(signals);
+    await db.delete(backtestRuns);
     await db.delete(strategies);
     await db.delete(users);
 

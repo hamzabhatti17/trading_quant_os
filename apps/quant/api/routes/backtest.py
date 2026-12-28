@@ -5,9 +5,10 @@ Endpoints:
   POST /backtest/run              → Start a backtest job (background, returns job_id)
   GET  /backtest/{job_id}         → Poll job status / progress
   GET  /backtest/{job_id}/report  → Full report summary (ex-trades) once complete
-  GET  /backtest/{job_id}/trades  → First 500 trade records once complete
+  GET  /backtest/{job_id}/trades  → Newest 1000 trade records once complete
 
-Progress and results are persisted in Redis with a 1-hour TTL (report: 2-hour TTL).
+Progress and results are kept in Redis for a few hours. The API stores every
+finished run for good, with its promotion verdict.
 """
 
 import json
@@ -15,10 +16,15 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from typing import Literal
+
 from pydantic import BaseModel
 from loguru import logger
 
-from apps.quant.engines.backtester import run_backtest, BacktestReport
+from apps.quant.config.pairs import PAIRS
+from apps.quant.engines.backtester import BacktestReport, StrategySnapshot, run_backtest
+from apps.quant.engines.trade_simulator import SimulatedTrade
+from apps.quant.utils.api_client import post_backtest_result
 from apps.quant.utils.redis_client import redis_client
 
 router = APIRouter(prefix="/backtest", tags=["backtest"])
@@ -27,22 +33,61 @@ router = APIRouter(prefix="/backtest", tags=["backtest"])
 # ── Request / Response models ─────────────────────────────────────────────────
 
 
+class StrategyInput(BaseModel):
+    """The strategy as the API holds it; settings_hash identifies these exact settings."""
+
+    id:                    str
+    name:                  str
+    rules_json:            dict
+    min_rr_to_generate:    float
+    signal_expiry_minutes: int
+    min_winrate:           float
+    min_profit_factor:     float
+    max_drawdown:          float
+    settings_hash:         str
+
+
 class BacktestRequest(BaseModel):
-    strategy_id:            str
-    pair:                   str
-    start_date:             str   = "2019-01-01"
-    end_date:               str   = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    timeframe:              str   = "1h"
-    initial_capital:        float = 10_000.0
-    risk_per_trade:         float = 0.01
-    simulated_spread_pct:   float = 0.0002
-    simulated_slippage_pct: float = 0.0001
-    expiry_candles:         int   = 48
+    strategy:        StrategyInput
+    pair:            str
+    start_date:      str
+    end_date:        str
+    initial_capital: float = 10_000.0
+    risk_per_trade:  float = 0.01
+    market:          Literal["spot", "futures_taker", "futures_maker", "cfd"] | None = None
 
 
 class BacktestStartResponse(BaseModel):
     job_id: str
     status: str
+
+
+MAX_STORED_TRADES = 1000
+
+
+def _trade_dict(t: SimulatedTrade) -> dict:
+    return {
+        "entry_time":       t.entry_time.isoformat(),
+        "exit_time":        t.exit_time.isoformat(),
+        "pair":             t.pair,
+        "direction":        t.direction,
+        "entry_price":      t.entry_price,
+        "sl_price":         t.sl_price,
+        "tp_price":         t.tp_price,
+        "exit_price":       t.exit_price,
+        "planned_rr":       t.planned_rr,
+        "actual_rr":        t.actual_rr,
+        "outcome":          t.outcome,
+        "pnl_r":            t.pnl_r,
+        "gross_r":          t.gross_r,
+        "cost_r":           t.cost_r,
+        "session":          t.session,
+        "market_regime":    t.market_regime,
+        "htf_bias":         t.htf_bias,
+        "max_favorable_r":  t.max_favorable_r,
+        "max_adverse_r":    t.max_adverse_r,
+        "candles_in_trade": t.candles_in_trade,
+    }
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -79,63 +124,33 @@ async def _run_backtest_task(req: BacktestRequest, job_id: str) -> None:
         await _set_status(job_id, current)
 
     try:
+        snapshot = StrategySnapshot(**req.strategy.model_dump(exclude={"settings_hash"}))
         report: BacktestReport = await run_backtest(
-            strategy_id=req.strategy_id,
+            strategy=snapshot,
             pair=req.pair,
             start_date=req.start_date,
             end_date=req.end_date,
-            timeframe=req.timeframe,
             initial_capital=req.initial_capital,
             risk_per_trade=req.risk_per_trade,
-            simulated_spread_pct=req.simulated_spread_pct,
-            simulated_slippage_pct=req.simulated_slippage_pct,
-            expiry_candles=req.expiry_candles,
+            market=req.market,
             progress_cb=_progress,
         )
 
-        # ── Store report summary (strip heavy trades list for size) ───────────
-        report_dict = {
-            k: v
-            for k, v in report.__dict__.items()
-            if k not in ("trades", "equity_curve")
-        }
-        report_dict["trade_count"]  = len(report.trades)
-        report_dict["equity_curve"] = report.equity_curve  # lightweight float list
+        report_dict = {k: v for k, v in report.__dict__.items() if k != "trades"}
+        report_dict["job_id"] = job_id
+        report_dict["trade_count"] = len(report.trades)
+        trades = [_trade_dict(t) for t in report.trades[-MAX_STORED_TRADES:]]
 
-        await redis_client.set(
-            _redis_key(job_id, "report"),
-            json.dumps(report_dict, default=str),
-            ex=7200,
-        )
+        await post_backtest_result({
+            "id":            job_id,
+            "settings_hash": req.strategy.settings_hash,
+            "asset_class":   PAIRS[req.pair].asset_class.value if req.pair in PAIRS else "crypto",
+            "report":        report_dict,
+            "trades":        trades,
+        })
 
-        # ── Store first 500 trades ────────────────────────────────────────────
-        trades_summary = [
-            {
-                "entry_time":    t.entry_time.isoformat(),
-                "exit_time":     t.exit_time.isoformat() if t.exit_time else None,
-                "pair":          t.pair,
-                "direction":     t.direction,
-                "entry_price":   t.entry_price,
-                "sl_price":      t.sl_price,
-                "tp_price":      t.tp_price,
-                "planned_rr":    t.planned_rr,
-                "actual_rr":     t.actual_rr,
-                "outcome":       t.outcome,
-                "pnl_r":         t.pnl_r,
-                "session":       t.session,
-                "market_regime": t.market_regime,
-                "htf_bias":      t.htf_bias,
-                "max_favorable_r": t.max_favorable_r,
-                "max_adverse_r":   t.max_adverse_r,
-                "candles_in_trade": t.candles_in_trade,
-            }
-            for t in report.trades[:500]
-        ]
-        await redis_client.set(
-            _redis_key(job_id, "trades"),
-            json.dumps(trades_summary, default=str),
-            ex=7200,
-        )
+        await redis_client.set(_redis_key(job_id, "report"), json.dumps(report_dict), ex=7200)
+        await redis_client.set(_redis_key(job_id, "trades"), json.dumps(trades), ex=7200)
 
         # ── Mark job complete ─────────────────────────────────────────────────
         final = {
@@ -152,7 +167,7 @@ async def _run_backtest_task(req: BacktestRequest, job_id: str) -> None:
         logger.info(f"Backtest job {job_id} complete")
 
     except Exception as e:
-        logger.error(f"Backtest job {job_id} failed: {e}")
+        logger.exception(f"Backtest job {job_id} failed: {e}")
         err = {
             "job_id": job_id,
             "status": "failed",
@@ -183,7 +198,7 @@ async def start_backtest(
     job_id = str(uuid.uuid4())
     logger.info(
         f"Submitting backtest job {job_id} "
-        f"(strategy={req.strategy_id}, pair={req.pair})"
+        f"(strategy={req.strategy.id}, pair={req.pair})"
     )
     initial = {
         "job_id":     job_id,
@@ -245,11 +260,11 @@ async def get_backtest_report(job_id: str) -> dict:
 
 @router.get(
     "/{job_id}/trades",
-    summary="Retrieve backtest trade log (first 500)",
+    summary="Retrieve backtest trade log",
 )
 async def get_backtest_trades(job_id: str) -> list:
     """
-    Return the trade log (up to 500 trades) for a completed backtest.
+    Return the trade log (the newest 1000 trades) for a completed backtest.
     Returns 202 while the job is still running.
     """
     status_data = await _get_json(_redis_key(job_id))

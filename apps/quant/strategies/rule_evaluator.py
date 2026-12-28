@@ -7,6 +7,9 @@ Design guarantees:
   - No lookahead bias: at index i, only data up to and including i is used.
   - Indicator warmup: first 50 candles are skipped on the signal timeframe.
   - Missing timeframe data: condition is treated as True (permissive default).
+    The backtester refuses to run without the data, so this only matters live.
+  - Every indicator sees at most EVAL_BARS candles, the number live scanning
+    loads, so a backtest and a live scan compute the same values.
   - All float arithmetic rounded to 8 decimal places.
 """
 
@@ -23,7 +26,10 @@ from apps.quant.strategies.rules_schema import (
     Direction,
 )
 from apps.quant.strategies.indicators import trend, oscillators, structure, price_action
+from apps.quant.strategies.rules import smc
 from apps.quant.config.pairs import PAIRS
+
+EVAL_BARS = 300
 
 
 # ── Signal Candidate ──────────────────────────────────────────────────────────
@@ -90,192 +96,164 @@ def _bar_length(df: pd.DataFrame) -> pd.Timedelta:
     return min(b - a for a, b in zip(idx[:-1], idx[1:]))
 
 
-def _evaluate_single_condition(
-    condition: AnyCondition,
-    df_map: dict[str, pd.DataFrame],   # timeframe label → DataFrame
-    i: int,                             # current index in signal_tf DataFrame
-) -> bool:
+class _Frames:
     """
-    Evaluate one condition at bar *i* of the signal timeframe, aligned to the
-    correct timeframe DataFrame.
+    Candles of every timeframe, aligned to the signal timeframe without lookahead.
 
-    Returns True if the condition is satisfied.
-    Returns True (permissive) when the relevant timeframe data is missing or
-    too short to compute the indicator — this prevents optional HTF conditions
-    from blocking every signal when HTF data hasn't been loaded.
+    A candle of another timeframe counts only once it has closed: the signal bar
+    opens at T and closes one signal-bar (d) later, so a bar of length D that
+    opened at S is usable when S + D <= T + d.
     """
-    ctype = condition.type
 
-    # Session condition has no timeframe alignment — handle first
-    if ctype == "session":
-        signal_time = df_map["_signal_tf"].index[i]
-        sess = _get_session(
-            signal_time.to_pydatetime()
-            if isinstance(signal_time, pd.Timestamp)
-            else signal_time
-        )
-        return sess in condition.allowed
+    def __init__(self, df_map: dict[str, pd.DataFrame], signal_key: str):
+        self.df_map = df_map
+        self.signal = df_map[signal_key]
+        self.ends: dict[str, np.ndarray] = {}
+        self.memo: dict[tuple[int, str, int], bool] = {}
+        signal_len = _bar_length(self.signal)
+        for tf, df in df_map.items():
+            if df is self.signal:
+                self.ends[tf] = np.arange(1, len(df) + 1)
+                continue
+            lag = max(_bar_length(df) - signal_len, pd.Timedelta(0))
+            self.ends[tf] = df.index.searchsorted(self.signal.index - lag, side="right")
 
-    # --- Resolve the target timeframe DataFrame ---
-    tf = getattr(condition, "timeframe", "1h")
-    # TimeframeLabel enum → raw string value
-    tf_key = tf.value if hasattr(tf, "value") else str(tf)
-    df = df_map.get(tf_key)
+    def window(self, tf: str, i: int) -> pd.DataFrame | None:
+        """The last EVAL_BARS candles of *tf* that had closed when signal bar *i* closed."""
+        df = self.df_map.get(tf)
+        if df is None:
+            return None
+        end = int(self.ends[tf][i])
+        return df.iloc[max(0, end - EVAL_BARS):end]
 
-    if df is None or len(df) < 2:
-        # Permissive: missing optional timeframe data → don't block signal
-        return True
 
-    # --- Align: slice up to (and including) the signal bar's timestamp ---
-    # This is the anti-lookahead guarantee: we only see data ≤ signal_time.
-    # A candle of another timeframe counts only once it has closed: the signal
-    # bar opens at signal_time and closes one signal-bar later, so a bar of
-    # length D that opened at T is usable when T + D <= signal_time + d.
-    # (Comparing open times alone let a 1h signal read the final close of a 4h
-    # candle that still had up to three hours to run.)
-    signal_df   = df_map["_signal_tf"]
-    signal_time = signal_df.index[i]
-    cutoff      = signal_time
-    if df is not signal_df:
-        lag = _bar_length(df) - _bar_length(signal_df)
-        if lag > pd.Timedelta(0):
-            cutoff = signal_time - lag
-    df_aligned  = df[df.index <= cutoff]
-    if df_aligned.empty:
-        return True  # no data before signal bar → permissive
+def _value(x: object) -> str:
+    return x.value if hasattr(x, "value") else str(x)
 
-    j = len(df_aligned) - 1   # last valid bar in aligned slice
 
-    # ── EMA ──────────────────────────────────────────────────────────────────
-    if ctype == "ema":
-        e = trend.ema(df_aligned, condition.period)
-        if len(e) == 0 or pd.isna(e.iloc[j]):
+def _either(direction: object, bull, bear) -> bool:
+    """True if the pattern for the wanted direction (or either one) is on the last bar."""
+    d = _value(direction)
+    return (d in ("long", "both") and bool(bull().iloc[-1])) or (
+        d in ("short", "both") and bool(bear().iloc[-1])
+    )
+
+
+def _compare(series: pd.Series, op: str, level: float) -> bool:
+    now = float(series.iloc[-1])
+    prev = float(series.iloc[-2]) if len(series) > 1 else now
+    return {
+        "<": now < level,
+        "<=": now <= level,
+        ">": now > level,
+        ">=": now >= level,
+        "==": now == level,
+        "cross_above": prev <= level < now,
+        "cross_below": prev >= level > now,
+    }[op]
+
+
+def _condition_holds(c: AnyCondition, df: pd.DataFrame) -> bool:
+    """Evaluate one condition on the last bar of *df* (closed candles only)."""
+    ctype = c.type
+
+    if ctype in ("ema", "sma"):
+        avg = (trend.ema if ctype == "ema" else trend.sma)(df, c.period)
+        if pd.isna(avg.iloc[-1]):
             return True
-        close_j = float(df_aligned["close"].iloc[j])
-        ema_j   = float(e.iloc[j])
-        if condition.relation == "price_above": return close_j > ema_j
-        if condition.relation == "price_below": return close_j < ema_j
-        if condition.relation == "ema_rising":
-            return bool(trend.is_ema_rising(df_aligned, condition.period).iloc[j])
-        if condition.relation == "ema_falling":
-            return bool(trend.is_ema_falling(df_aligned, condition.period).iloc[j])
-        return True  # unrecognised relation → permissive
+        close = float(df["close"].iloc[-1])
+        if c.relation == "price_above": return close > float(avg.iloc[-1])
+        if c.relation == "price_below": return close < float(avg.iloc[-1])
+        if c.relation == "ema_rising":  return bool(trend.is_ema_rising(df, c.period).iloc[-1])
+        return bool(trend.is_ema_falling(df, c.period).iloc[-1])
 
-    # ── SMA ──────────────────────────────────────────────────────────────────
-    if ctype == "sma":
-        s = trend.sma(df_aligned, condition.period)
-        if len(s) == 0 or pd.isna(s.iloc[j]):
-            return True
-        close_j = float(df_aligned["close"].iloc[j])
-        sma_j   = float(s.iloc[j])
-        if condition.relation == "price_above": return close_j > sma_j
-        if condition.relation == "price_below": return close_j < sma_j
-        return True
-
-    # ── RSI ──────────────────────────────────────────────────────────────────
     if ctype == "rsi":
-        r = oscillators.rsi(df_aligned, condition.period)
-        if len(r) == 0 or pd.isna(r.iloc[j]):
-            return True
-        val = float(r.iloc[j])
-        op  = condition.operator
-        # ConditionOperator is a str-enum whose .value is the operator string
-        op_str = op.value if hasattr(op, "value") else str(op)
-        ops = {
-            "<":  val < condition.value,
-            "<=": val <= condition.value,
-            ">":  val > condition.value,
-            ">=": val >= condition.value,
-            "==": val == condition.value,
-        }
-        return ops.get(op_str, True)
+        r = oscillators.rsi(df, c.period)
+        return True if pd.isna(r.iloc[-1]) else _compare(r, _value(c.operator), c.value)
 
-    # ── ATR ──────────────────────────────────────────────────────────────────
-    # ATR is used in SL/TP sizing rather than as an entry gate.
-    # When explicitly listed as a condition, treat it as always-passing so it
-    # doesn't inadvertently block signals.
-    if ctype == "atr":
-        return True
-
-    # ── Structure ─────────────────────────────────────────────────────────────
     if ctype == "structure":
-        pat = condition.pattern
-        lb  = condition.lookback
-        try:
-            if pat == "bos_bullish":  return bool(structure.bos_bullish(df_aligned, lb).iloc[j])
-            if pat == "bos_bearish":  return bool(structure.bos_bearish(df_aligned, lb).iloc[j])
-            if pat == "higher_high":  return bool(structure.higher_high(df_aligned, lb).iloc[j])
-            if pat == "higher_low":   return bool(structure.higher_low(df_aligned, lb).iloc[j])
-            if pat == "lower_high":   return bool(structure.lower_high(df_aligned, lb).iloc[j])
-            if pat == "lower_low":    return bool(structure.lower_low(df_aligned, lb).iloc[j])
-        except Exception:
-            pass
+        return bool(getattr(structure, c.pattern)(df, c.lookback).iloc[-1])
+
+    if ctype == "fvg":
+        m = c.min_gap_atr_multiple
+        return _either(c.direction, lambda: price_action.fvg_bullish(df, m), lambda: price_action.fvg_bearish(df, m))
+
+    if ctype == "order_block":
+        n = c.lookback
+        return _either(
+            c.direction,
+            lambda: price_action.order_block_bullish(df, n),
+            lambda: price_action.order_block_bearish(df, n),
+        )
+
+    if ctype == "liquidity_sweep":
+        n, w = c.lookback, c.wick_min_pct
+        return _either(
+            c.direction,
+            lambda: price_action.liquidity_sweep_bullish(df, n, w),
+            lambda: price_action.liquidity_sweep_bearish(df, n, w),
+        )
+
+    if ctype == "candle_pattern":
+        if c.pattern == "inside_bar":
+            last, prev = df.iloc[-1], df.iloc[-2]
+            return bool(last["high"] < prev["high"] and last["low"] > prev["low"])
+        return bool(getattr(price_action, c.pattern)(df).iloc[-1])
+
+    if ctype == "premium_discount":
+        return bool(smc.detect_premium_discount(df, c.zone, c.lookback).iloc[-1])
+    if ctype == "displacement_bos":
+        return bool(smc.detect_displacement_bos(df, c.pattern, c.lookback, c.body_min_pct).iloc[-1])
+    if ctype == "choch":
+        return bool(smc.detect_choch(df, c.pattern, c.lookback).iloc[-1])
+    if ctype == "imbalance":
+        return bool(
+            smc.detect_imbalance(df, _value(c.direction), c.min_size_pct, c.min_size_atr_multiple).iloc[-1]
+        )
+    if ctype == "inducement":
+        # The detector scans its whole input; only the last bar matters here.
+        tail = df.iloc[-(c.lookback + 1):]
+        return bool(smc.detect_inducement(tail, c.side, c.lookback, c.tolerance_pct, c.min_touches).iloc[-1])
+
+    # "atr" has no defined comparison (see ignored_rules); it never blocks.
+    return True
+
+
+def ignored_rules(rules: StrategyRulesJSON) -> list[str]:
+    """Settings the schema accepts but the evaluator does not apply."""
+    ignored = []
+    conditions = [*rules.htf_conditions, *rules.mtf_conditions, *rules.ltf_conditions]
+    if any(c.type == "atr" for c in conditions):
+        ignored.append("the 'atr' condition")
+    if rules.tp.use_structure:
+        ignored.append("tp.use_structure")
+    return ignored
+
+
+def _evaluate_single_condition(condition: AnyCondition, frames: _Frames, i: int) -> bool:
+    """
+    True if *condition* holds when bar *i* of the signal timeframe closes.
+
+    Missing or too short data counts as True, so an optional timeframe that is
+    not loaded does not block live signals. A condition that raises is False.
+    """
+    if condition.type == "session":
+        return _get_session(frames.signal.index[i].to_pydatetime()) in condition.allowed
+
+    tf = _value(condition.timeframe)
+    df = frames.window(tf, i)
+    if df is None or len(df) < 2:
         return True
 
-    # ── FVG ───────────────────────────────────────────────────────────────────
-    if ctype == "fvg":
-        m = condition.min_gap_atr_multiple
-        d = condition.direction
-        d_str = d.value if hasattr(d, "value") else str(d)
+    # A higher-timeframe candle spans many signal bars: compute it once.
+    key = (id(condition), tf, int(frames.ends[tf][i]))
+    if key not in frames.memo:
         try:
-            if d_str in ("long", "both"):
-                if bool(price_action.fvg_bullish(df_aligned, m).iloc[j]):
-                    return True
-            if d_str in ("short", "both"):
-                if bool(price_action.fvg_bearish(df_aligned, m).iloc[j]):
-                    return True
-        except Exception:
-            return True
-        return False
-
-    # ── Order Block ───────────────────────────────────────────────────────────
-    if ctype == "order_block":
-        d     = condition.direction
-        d_str = d.value if hasattr(d, "value") else str(d)
-        lb    = condition.lookback
-        try:
-            if d_str in ("long", "both"):
-                if bool(price_action.order_block_bullish(df_aligned, lb).iloc[j]):
-                    return True
-            if d_str in ("short", "both"):
-                if bool(price_action.order_block_bearish(df_aligned, lb).iloc[j]):
-                    return True
-        except Exception:
-            return True
-        return False
-
-    # ── Liquidity Sweep ───────────────────────────────────────────────────────
-    if ctype == "liquidity_sweep":
-        d     = condition.direction
-        d_str = d.value if hasattr(d, "value") else str(d)
-        lb    = condition.lookback
-        wmp   = condition.wick_min_pct
-        try:
-            if d_str in ("long", "both"):
-                if bool(price_action.liquidity_sweep_bullish(df_aligned, lb, wmp).iloc[j]):
-                    return True
-            if d_str in ("short", "both"):
-                if bool(price_action.liquidity_sweep_bearish(df_aligned, lb, wmp).iloc[j]):
-                    return True
-        except Exception:
-            return True
-        return False
-
-    # ── Candle Pattern ────────────────────────────────────────────────────────
-    if ctype == "candle_pattern":
-        pat = condition.pattern
-        try:
-            if pat == "engulfing_bull": return bool(price_action.engulfing_bull(df_aligned).iloc[j])
-            if pat == "engulfing_bear": return bool(price_action.engulfing_bear(df_aligned).iloc[j])
-            if pat == "pin_bar_bull":   return bool(price_action.pin_bar_bull(df_aligned).iloc[j])
-            if pat == "pin_bar_bear":   return bool(price_action.pin_bar_bear(df_aligned).iloc[j])
-        except Exception:
-            pass
-        return True  # unknown pattern → permissive
-
-    # Unknown condition type → permissive (don't block signal)
-    logger.warning(f"Unknown condition type '{ctype}' — treated as True")
-    return True
+            frames.memo[key] = _condition_holds(condition, df)
+        except Exception as exc:
+            logger.warning(f"Condition '{condition.type}' failed at {df.index[-1]}: {exc}")
+            frames.memo[key] = False
+    return frames.memo[key]
 
 
 # ── Stop Loss Calculator ──────────────────────────────────────────────────────
@@ -300,7 +278,7 @@ def _calculate_sl(
     low    = float(df_signal["low"].iloc[i])
 
     # ATR at signal bar (no lookahead: slice up to i+1)
-    _atr_series = oscillators.atr(df_signal.iloc[: i + 1], sl_cfg.atr_period)
+    _atr_series = oscillators.atr(df_signal.iloc[max(0, i + 1 - EVAL_BARS): i + 1], sl_cfg.atr_period)
     _atr = float(_atr_series.iloc[-1]) if len(_atr_series) > 0 else abs(high - low)
     if np.isnan(_atr) or _atr <= 0:
         _atr = abs(high - low) or 1e-8
@@ -357,6 +335,7 @@ def evaluate_rules(
     rules: StrategyRulesJSON,
     pair: str,
     min_rr: float = 2.0,
+    start: datetime | None = None,
 ) -> list[SignalCandidate]:
     """
     Evaluate strategy rules across all timeframes and return every bar where
@@ -375,6 +354,8 @@ def evaluate_rules(
     min_rr:
         Minimum acceptable risk-reward ratio.  Candidates below this threshold
         are discarded.
+    start:
+        Bars that open before this time only warm up the indicators.
 
     Returns
     -------
@@ -403,10 +384,7 @@ def evaluate_rules(
         logger.warning(f"[{pair}] No signal-TF ({signal_tf_key}) data — skipping evaluation")
         return []
 
-    # Register the signal DataFrame under the internal alias used by the
-    # condition evaluator for time-alignment lookups.
-    df_map = dict(df_map)            # shallow copy — don't mutate caller's dict
-    df_map["_signal_tf"] = df_signal
+    frames = _Frames(df_map, signal_tf_key)
 
     # Pre-resolve HTF key for bias detection
     htf_label = rules.timeframes.htf
@@ -422,7 +400,11 @@ def evaluate_rules(
     if dir_str in (Direction.LONG.value,  Direction.BOTH.value):  directions.append("long")
     if dir_str in (Direction.SHORT.value, Direction.BOTH.value):  directions.append("short")
 
-    for i in range(MIN_WARMUP, total_bars - 1):   # -1: need next bar's open for some entry types
+    first = MIN_WARMUP
+    if start is not None:
+        first = max(first, int(df_signal.index.searchsorted(pd.Timestamp(start))))
+
+    for i in range(first, total_bars - 1):   # -1: need next bar's open for some entry types
 
         # UTC timestamp at signal bar
         raw_ts      = df_signal.index[i]
@@ -444,35 +426,18 @@ def evaluate_rules(
         if rules.min_atr_filter is not None:
             try:
                 atr_now = float(
-                    oscillators.atr(df_signal.iloc[: i + 1], 14).iloc[-1]
+                    oscillators.atr(df_signal.iloc[max(0, i + 1 - EVAL_BARS): i + 1], 14).iloc[-1]
                 )
                 if not np.isnan(atr_now) and atr_now < rules.min_atr_filter:
                     continue
             except Exception:
                 pass  # can't compute ATR yet → don't gate
 
-        # ── HTF conditions (bias filter) — direction-agnostic ─────────────────
-        htf_ok = True
-        for c in rules.htf_conditions:
-            try:
-                if not _evaluate_single_condition(c, df_map, i):
-                    htf_ok = False
-                    break
-            except Exception as exc:
-                logger.debug(f"[{pair}] HTF condition error at bar {i}: {exc}")
-        if not htf_ok:
-            continue
-
-        # ── MTF conditions (confirmation) — direction-agnostic ────────────────
-        mtf_ok = True
-        for c in rules.mtf_conditions:
-            try:
-                if not _evaluate_single_condition(c, df_map, i):
-                    mtf_ok = False
-                    break
-            except Exception as exc:
-                logger.debug(f"[{pair}] MTF condition error at bar {i}: {exc}")
-        if not mtf_ok:
+        # ── HTF bias filter, then MTF confirmation — direction-agnostic ───────
+        if not all(
+            _evaluate_single_condition(c, frames, i)
+            for c in (*rules.htf_conditions, *rules.mtf_conditions)
+        ):
             continue
 
         # ── Direction-specific evaluation ─────────────────────────────────────
@@ -490,12 +455,9 @@ def evaluate_rules(
                 # Skip conditions explicitly meant for the opposite direction
                 if c_dir_str not in ("both", direction):
                     continue
-                try:
-                    if not _evaluate_single_condition(c, df_map, i):
-                        ltf_ok = False
-                        break
-                except Exception as exc:
-                    logger.debug(f"[{pair}] LTF condition error at bar {i}: {exc}")
+                if not _evaluate_single_condition(c, frames, i):
+                    ltf_ok = False
+                    break
             if not ltf_ok:
                 continue
 
@@ -531,8 +493,7 @@ def evaluate_rules(
                 continue
 
             # ── HTF bias annotation ───────────────────────────────────────────
-            htf_df    = df_map.get(htf_key, df_signal)
-            htf_slice = htf_df[htf_df.index <= df_signal.index[i]]
+            htf_slice = frames.window(htf_key if htf_key in df_map else signal_tf_key, i)
             htf_bias  = "neutral"
             if len(htf_slice) > 50:
                 try:
@@ -542,6 +503,10 @@ def evaluate_rules(
                     htf_bias  = "bullish" if htf_close > htf_ema_v else "bearish"
                 except Exception:
                     pass
+
+            required_bias = rules.entry.htf_bias_required
+            if required_bias not in (None, "any") and htf_bias != required_bias:
+                continue
 
             # ── Market regime (signal TF, last 50 bars) ───────────────────────
             ema_slice = df_signal.iloc[max(0, i - 49): i + 1]
@@ -558,12 +523,12 @@ def evaluate_rules(
 
             # ── Indicator snapshot (for report display) ───────────────────────
             try:
-                atr_val = float(oscillators.atr(df_signal.iloc[: i + 1], 14).iloc[-1])
+                atr_val = float(oscillators.atr(df_signal.iloc[max(0, i + 1 - EVAL_BARS): i + 1], 14).iloc[-1])
             except Exception:
                 atr_val = 0.0
 
             try:
-                rsi_val = float(oscillators.rsi(df_signal.iloc[: i + 1], 14).iloc[-1]) if i > 14 else 50.0
+                rsi_val = float(oscillators.rsi(df_signal.iloc[max(0, i + 1 - EVAL_BARS): i + 1], 14).iloc[-1]) if i > 14 else 50.0
             except Exception:
                 rsi_val = 50.0
 

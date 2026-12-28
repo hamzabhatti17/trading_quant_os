@@ -521,8 +521,8 @@ export class SignalsService {
       nextStatus = SignalStatus.ClosedWin; // fallback
     }
 
-    let actual_rr: number | null = null;
-    if (body.close_price !== undefined && body.close_price !== null) {
+    let actual_rr: number | null = body.actual_rr ?? null;
+    if (actual_rr === null && body.close_price !== undefined && body.close_price !== null) {
       const entry = parseFloat(current.entry_price);
       const tp = parseFloat(current.tp_price);
       const direction = tp > entry ? 'long' : 'short';

@@ -1,5 +1,5 @@
 import { Job } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { signals } from '../db/schema';
 import { AIService } from '../services/ai/ai.service';
@@ -23,6 +23,7 @@ export async function processAIAnalysis(job: Job<AIAnalysisJobData>): Promise<vo
     let aiConfidence: number | null = null;
     let aiSummary: string | null = null;
     let recommendation = 'wait';
+    let status: string = 'pending_review';
 
     try {
       const result = await aiService.analyzeSignal(signalId);
@@ -50,14 +51,17 @@ export async function processAIAnalysis(job: Job<AIAnalysisJobData>): Promise<vo
     // The AIService.analyzeSignal() already persists ai_confidence + ai_market_summary on success,
     // but on failure we need to write the fallback values and always advance the status.
     try {
-      await workerDb
+      const [updated] = await workerDb
         .update(signals)
         .set({
-          status: 'pending_review',
+          // A paper trade is already entered (or even closed) by now: keep its status.
+          status: sql`CASE WHEN ${signals.status} IN ('generated', 'ai_analyzed') THEN 'pending_review'::signal_status ELSE ${signals.status} END`,
           ai_confidence: aiConfidence !== null ? aiConfidence.toString() : null,
           ai_market_summary: aiSummary,
         })
-        .where(eq(signals.id, signalId));
+        .where(eq(signals.id, signalId))
+        .returning({ status: signals.status });
+      status = updated?.status ?? status;
     } catch (dbErr) {
       logger.error({ jobId: job.id, signalId, dbErr }, 'Failed to update signal status after AI analysis');
       throw dbErr; // Re-throw so BullMQ retries the DB update
@@ -66,7 +70,7 @@ export async function processAIAnalysis(job: Job<AIAnalysisJobData>): Promise<vo
     // Emit signal:updated so any open detail panels refresh
     emitToRoom('signals', 'signal:updated', {
       id: signalId,
-      status: 'pending_review' as never,
+      status: status as never,
       ai_confidence: aiConfidence,
       ai_market_summary: aiSummary,
     });

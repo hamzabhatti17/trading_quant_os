@@ -12,7 +12,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ── Enumerations ──────────────────────────────────────────────────────────────
@@ -283,6 +283,24 @@ class MultiTimeframeConfig(BaseModel):
     signal_tf: TimeframeLabel = TimeframeLabel.H1  # Timeframe where entry signal fires
 
 
+# ── Trading Costs ─────────────────────────────────────────────────────────────
+
+
+class CostsConfig(BaseModel):
+    """
+    Where the strategy trades, which decides its fees, slippage and funding.
+    Rates left empty use the defaults in engines/costs.py. All rates are
+    fractions of price: 0.001 = 0.1 %.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    market: Optional[Literal["spot", "futures_taker", "futures_maker", "cfd"]] = None
+    entry_fee_pct: Optional[float] = Field(default=None, ge=0, le=0.05)
+    exit_fee_pct: Optional[float] = Field(default=None, ge=0, le=0.05)      # stop / expiry (market order)
+    slippage_pct: Optional[float] = Field(default=None, ge=0, le=0.05)      # per market order
+    funding_pct_8h: Optional[float] = Field(default=None, ge=0, le=0.05)
+
+
 # ── Top-Level Strategy Rules JSON ─────────────────────────────────────────────
 
 
@@ -310,6 +328,9 @@ class StrategyRulesJSON(BaseModel):
     htf_conditions: list[AnyCondition] = Field(default_factory=list)   # HTF bias check
     mtf_conditions: list[AnyCondition] = Field(default_factory=list)   # MTF confirmation
     ltf_conditions: list[AnyCondition] = Field(default_factory=list)   # LTF entry trigger
+
+    # ── Fees, slippage and funding ────────────────────────────────────────────
+    costs: CostsConfig = Field(default_factory=CostsConfig)
 
     # ── Global Filters (apply regardless of timeframe) ────────────────────────
     session_filter: Optional[SessionCondition] = None

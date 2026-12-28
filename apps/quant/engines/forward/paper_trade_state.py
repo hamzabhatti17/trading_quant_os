@@ -6,8 +6,10 @@ Thread-safe for asyncio (single-threaded event loop).
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from loguru import logger
+
+from apps.quant.engines.costs import TradingCosts
 
 
 @dataclass
@@ -22,6 +24,7 @@ class OpenPaperTrade:
     strategy_id:     str
     opened_at:       datetime
     expiry_at:       datetime
+    costs:           TradingCosts | None = None
     max_favorable_r: float = 0.0  # tracks peak R during trade
     max_adverse_r:   float = 0.0  # tracks worst drawdown in R
     last_price:      float = 0.0  # most recent price seen
@@ -85,11 +88,6 @@ class PaperTradeStateManager:
 
     async def get_all_trades(self) -> list[OpenPaperTrade]:
         return list(self._trades.values())
-
-    async def check_expired(self, now: datetime | None = None) -> list[str]:
-        """Returns pairs where trade has expired. Does NOT close them — caller must call close_trade."""
-        now = now or datetime.now(timezone.utc)
-        return [pair for pair, t in self._trades.items() if now >= t.expiry_at]
 
     async def has_open_trade(self, pair: str) -> bool:
         return pair in self._trades
