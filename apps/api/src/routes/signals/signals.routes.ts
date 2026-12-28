@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { eq, and, isNotNull, sql } from 'drizzle-orm';
 import { signals } from '../../db/schema';
 import { config } from '../../config';
+import { actorOf } from '../../services/audit.service';
 
 // Extend Fastify's ContextConfig so route-level `config: { skipAuth: true }` type-checks
 declare module 'fastify' {
@@ -47,7 +48,7 @@ interface ExpireStaleRoute {
 
 /** Factory to create a SignalsService instance bound to the current request server */
 function createService(request: FastifyRequest): SignalsService {
-  return new SignalsService(request.server.db, request.server.io, request.server.queues, request.server.redis);
+  return new SignalsService(request.server.db, request.server.io, request.server.queues, request.server.redis, actorOf(request));
 }
 
 export const signalsRoutes: FastifyPluginAsync = async (app: FastifyInstance): Promise<void> => {

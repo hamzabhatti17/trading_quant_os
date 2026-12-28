@@ -43,6 +43,10 @@ class Settings(BaseSettings):
         description="Service-account password for QUANT_ENGINE_EMAIL",
     )
 
+    TELEGRAM_BOT_TOKEN: str = Field(
+        "", description="Bot that sends alerts; the engine uses it only when the API is down"
+    )
+
     # Pydantic v2 style settings config
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
 

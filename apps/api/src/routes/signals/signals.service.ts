@@ -3,6 +3,7 @@ import {
   EarlyExitReason,
   NotTakenReason,
   PaginatedResponse,
+  RiskDecision,
   Session,
   Signal,
   SignalExitAnalysis,
@@ -26,7 +27,12 @@ import { Server } from 'socket.io';
 import { config } from '../../config';
 import { db } from '../../db/client';
 import { assetClassEnum, marketData, signalExitAnalysis, signals, signalStatusEnum, signalTypeEnum, strategies } from '../../db/schema';
+import { audit } from '../../services/audit.service';
 import { NotificationService } from '../../services/notification.service';
+import { lockGate, RiskService } from '../../services/risk/risk.service';
+import { Candidate } from '../../services/risk/risk-math';
+import { telegram } from '../../services/telegram.service';
+import { logger } from '../../utils/logger';
 import { AppError, ErrorCode } from '../../utils/typed-errors';
 import { signalsCreatedCounter } from '../../utils/metrics';
 import { newsService } from '../../services/news/news.service';
@@ -157,8 +163,36 @@ export class SignalsService {
     private readonly dbClient: typeof db,
     private readonly io?: Server<Record<string, never>, ServerToClientEvents>,
     private readonly queues?: Partial<SignalQueues> | null,
-    private readonly redis?: Redis | null
+    private readonly redis?: Redis | null,
+    /** Who is asking, for the audit log. */
+    private readonly actor: string = 'system'
   ) {}
+
+  /** Log a refused trade, then refuse it. */
+  private async refuse(
+    what: string, decision: RiskDecision, pair: string, strategy_id: string, signal_id: string | null = null
+  ): Promise<never> {
+    const failed = decision.checks.filter((c) => !c.passed);
+    const why = failed.map((c) => `${c.label}: ${c.value}, needs ${c.limit}`).join('; ');
+    const message = `Blocked ${what}. ${why}`;
+    await audit({ kind: 'decision', actor: 'risk engine', message, pair, strategy_id, signal_id, detail: { ...decision } });
+    telegram.alert(`🚫 ${message}`);
+    throw new AppError(ErrorCode.RISK_BLOCKED, message, 409, { failed: failed.map((c) => c.key) });
+  }
+
+  /** Log a finished trade and apply the loss limits. The result is saved already, so nothing here may fail it. */
+  private async afterClose(signal: Signal): Promise<void> {
+    try {
+      const r = signal.actual_rr ?? 0;
+      const message = `Closed ${signal.type} ${signal.pair} ${signal.direction}: ${r >= 0 ? '+' : ''}${r.toFixed(2)}R (${signal.status})`;
+      await audit({ kind: 'signal', actor: this.actor, message, pair: signal.pair, strategy_id: signal.strategy_id, signal_id: signal.id });
+      if (signal.type === SignalType.backtest) return;
+      telegram.alert(`${r > 0 ? '🟢' : '🔴'} ${message}`);
+      await new RiskService().enforce();
+    } catch (err) {
+      logger.error({ err, signalId: signal.id }, 'Risk checks after a closed trade failed');
+    }
+  }
 
   private hashObject(obj: any): string {
     const sortedStr = JSON.stringify(obj, Object.keys(obj).sort());
@@ -350,46 +384,69 @@ export class SignalsService {
       }
     }
 
-    const insertedRows = await this.dbClient
-      .insert(signals)
-      .values({
-        strategy_id: input.strategy_id,
-        strategy_version: strategy.version,
-        asset_class: input.asset_class as AssetClassDb,
-        pair: input.pair,
-        type: input.type as SignalTypeDb,
-        status: input.status ? STATUS_MAP_TO_DB[input.status] : 'generated',
-        entry_price: input.entry_price.toString(),
-        sl_price: input.sl_price.toString(),
-        tp_price: input.tp_price.toString(),
-        planned_rr: planned_rr.toString(),
-        actual_rr: input.actual_rr?.toString() ?? null,
-        outcome: input.outcome ?? null,
-        actual_pnl: input.actual_pnl?.toString() ?? null,
-        max_favorable_r: input.max_favorable_r?.toString() ?? null,
-        max_adverse_r: input.max_adverse_r?.toString() ?? null,
-        expiry_minutes: strategy.signal_expiry_minutes,
-        session,
-        asset_class_spread: input.asset_class_spread?.toString() ?? null,
-        market_regime: input.market_regime ?? null,
-        htf_bias: input.htf_bias ?? null,
-        news_impact_level: newsLevel,
-        ai_confidence: input.ai_confidence?.toString() ?? null,
-        ai_market_summary: input.ai_market_summary ?? null,
-        ai_exit_analysis: input.ai_exit_analysis ?? null,
-        human_notes: input.human_notes ?? null,
-        triggered_at: input.triggered_at ? new Date(input.triggered_at) : new Date(),
-        executed_at: input.executed_at ? new Date(input.executed_at) : null,
-        closed_at: input.closed_at ? new Date(input.closed_at) : null,
-      })
-      .returning();
+    const newRow: typeof signals.$inferInsert = {
+      strategy_id: input.strategy_id,
+      strategy_version: strategy.version,
+      asset_class: input.asset_class as AssetClassDb,
+      pair: input.pair,
+      type: input.type as SignalTypeDb,
+      status: input.status ? STATUS_MAP_TO_DB[input.status] : 'generated',
+      entry_price: input.entry_price.toString(),
+      sl_price: input.sl_price.toString(),
+      tp_price: input.tp_price.toString(),
+      planned_rr: planned_rr.toString(),
+      actual_rr: input.actual_rr?.toString() ?? null,
+      outcome: input.outcome ?? null,
+      actual_pnl: input.actual_pnl?.toString() ?? null,
+      max_favorable_r: input.max_favorable_r?.toString() ?? null,
+      max_adverse_r: input.max_adverse_r?.toString() ?? null,
+      expiry_minutes: strategy.signal_expiry_minutes,
+      session,
+      asset_class_spread: input.asset_class_spread?.toString() ?? null,
+      market_regime: input.market_regime ?? null,
+      htf_bias: input.htf_bias ?? null,
+      news_impact_level: newsLevel,
+      ai_confidence: input.ai_confidence?.toString() ?? null,
+      ai_market_summary: input.ai_market_summary ?? null,
+      ai_exit_analysis: input.ai_exit_analysis ?? null,
+      human_notes: input.human_notes ?? null,
+      triggered_at: input.triggered_at ? new Date(input.triggered_at) : new Date(),
+      executed_at: input.executed_at ? new Date(input.executed_at) : null,
+      closed_at: input.closed_at ? new Date(input.closed_at) : null,
+    };
 
-    const inserted = insertedRows[0];
+    // A new paper trade or live signal must pass the risk limits. Finished trades
+    // entered by hand and backtest trades open no position.
+    const book = input.type === SignalType.backtest || input.outcome || input.closed_at ? null : input.type;
+    const candidate: Candidate = input;
+    const { inserted, decision } = await this.dbClient.transaction(async (tx) => {
+      let decision: RiskDecision | null = null;
+      if (book) {
+        await lockGate(tx);
+        const risk = new RiskService(tx);
+        decision = await risk.evaluate(book, input.strategy_id, candidate);
+        if (!decision.allowed) return { inserted: null, decision };
+        newRow.risk_pct = String(await risk.riskPerTrade());
+      }
+      const [row] = await tx.insert(signals).values(newRow).returning();
+      return { inserted: row ?? null, decision };
+    });
+    const what = `${input.type} ${input.pair} ${input.direction} from ${strategy.name}`;
+    if (decision && !decision.allowed) return this.refuse(what, decision, input.pair, input.strategy_id);
     if (!inserted) {
       throw new Error('Failed to insert signal');
     }
 
     const mapped = mapSignalFromDb(inserted);
+
+    if (book) {
+      const message = `New ${what}: entry ${input.entry_price}, stop ${input.sl_price}, target ${input.tp_price}`;
+      await audit({
+        kind: 'signal', actor: this.actor, message, pair: input.pair, strategy_id: input.strategy_id,
+        signal_id: mapped.id, detail: { ...decision },
+      });
+      telegram.alert(`🎯 ${message}`);
+    }
 
     // Track created signal metric
     signalsCreatedCounter.labels(mapped.pair, mapped.asset_class).inc();
@@ -450,6 +507,15 @@ export class SignalsService {
       throw AppError.invalidTransition(currentStatus, nextStatus);
     }
 
+    // Minutes or hours may have passed since the signal, so approving checks everything again.
+    if (nextStatus === SignalStatus.Approved && currentStatus !== nextStatus && current.type !== 'backtest') {
+      const signal = mapSignalFromDb(current);
+      const decision = await new RiskService().evaluate(current.type, current.strategy_id, signal, id);
+      if (!decision.allowed) {
+        return this.refuse(`approval of ${signal.type} ${signal.pair} ${signal.direction}`, decision, signal.pair, signal.strategy_id, id);
+      }
+    }
+
     const updateData: Partial<typeof signals.$inferInsert> = {
       status: STATUS_MAP_TO_DB[nextStatus] as typeof signals.$inferInsert['status'],
     };
@@ -484,6 +550,13 @@ export class SignalsService {
         id: mapped.id,
         status: mapped.status,
         human_notes: mapped.human_notes,
+      });
+    }
+
+    if (nextStatus !== currentStatus) {
+      await audit({
+        kind: 'signal', actor: this.actor, message: `${mapped.type} ${mapped.pair}: ${currentStatus} → ${nextStatus}`,
+        pair: mapped.pair, strategy_id: mapped.strategy_id, signal_id: id,
       });
     }
 
@@ -579,6 +652,7 @@ export class SignalsService {
       await this.queues.healthRecalc.add('HEALTH_RECALC', { strategyId: mapped.strategy_id });
     }
 
+    await this.afterClose(mapped);
     await this.invalidateCache();
     return mapped;
   }
@@ -674,6 +748,7 @@ export class SignalsService {
       }
     }
 
+    await this.afterClose(mapped);
     await this.invalidateCache();
     return mapped;
   }

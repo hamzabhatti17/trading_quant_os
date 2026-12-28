@@ -125,6 +125,17 @@ model unfilled limit orders yet; it must before a maker strategy goes to paper.
 6. Audit log of every signal, decision and setting change.
 7. Positions and profit/loss page, equity and drawdown curves, strategy drift warnings.
 
+Built. How it works:
+
+- Paper and live trades are counted separately. Results are R x risk per trade, in % of the starting capital.
+- The daily loss limit blocks until 00:00 UTC. The weekly loss and drawdown limits turn the kill switch on.
+- The kill switch stops new trades only; open paper trades keep their stop and target. Turning it off needs an admin,
+  the typed word RESUME and a reason, and restarts the weekly and drawdown count.
+- A trade is refused when the gate cannot check it. Pairs without a recorded order book skip the spread check, and an
+  unreachable news calendar does not block.
+- Telegram needs `TELEGRAM_BOT_TOKEN` in `.env`, then "Connect Telegram" on the Risk page. The API watches the engine and
+  the engine watches the API; nothing here can report the whole server being down.
+
 ## Phase 6: Real orders (separate decision)
 
 Only after a strategy has held up in paper trading: one exchange adapter on its testnet first, order state machine,

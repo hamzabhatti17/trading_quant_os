@@ -7,3 +7,4 @@ export * from './queue.types';
 export * from './socket.types';
 export * from './auth.types';
 export * from './gate.types';
+export * from './risk.types';

@@ -13,6 +13,7 @@ from apps.quant.scheduler.jobs import (
     scheduler,
     initial_backfill_check,
 )
+from apps.quant.scheduler.watchdog import watch_api
 from apps.quant.utils.api_client import get_strategies
 from apps.quant.data.binance_stream import binance_stream
 from apps.quant.data.order_flow_stream import order_flow_stream
@@ -30,6 +31,9 @@ async def lifespan(app: FastAPI):
 
     # One-shot: warn if any pair/tf has < 100 candles (non-blocking)
     asyncio.create_task(initial_backfill_check())
+
+    # The API sends the alerts, so the engine is the one to report that the API is down.
+    watchdog = asyncio.create_task(watch_api())
 
     # Real-time Binance candles -> market_data (charts, scanner, forward tests).
     try:
@@ -60,6 +64,8 @@ async def lifespan(app: FastAPI):
 
     logger.info("Quant engine ready")
     yield
+
+    watchdog.cancel()
 
     # Shutdown paper traders gracefully
     if (

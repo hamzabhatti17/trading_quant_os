@@ -1,6 +1,7 @@
 import { config } from './config';
 
 import { createApp } from './app';
+import { startMonitor, stopMonitor } from './services/monitor.service';
 import { logger } from './utils/logger';
 
 async function startServer() {
@@ -21,9 +22,12 @@ async function startServer() {
       logger.warn('Skipping background workers because queues are not initialized');
     }
 
+    startMonitor();
+
     const handleShutdown = async (signal: string) => {
       logger.info(`Received ${signal}. Shutting down server...`);
       try {
+        stopMonitor();
         await workers?.stopWorkers();
         await app.close();
         logger.info('Server successfully shut down');

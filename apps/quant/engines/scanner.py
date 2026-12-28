@@ -14,7 +14,7 @@ from apps.quant.strategies.rule_engine import evaluate_rules, SignalCandidate
 import apps.quant.strategies.rule_engine as rule_engine
 from apps.quant.strategies.rules.session_filter import is_session_active
 from apps.quant.data.storage import get_latest_ohlcv
-from apps.quant.utils.api_client import get_strategies, post_signal
+from apps.quant.utils.api_client import RiskBlocked, get_strategies, post_signal
 from apps.quant.utils.logger import get_logger
 from apps.quant.utils.redis_client import redis_client
 
@@ -194,6 +194,9 @@ async def run_scan_for_active_strategies() -> Dict[str, Any]:
                 await post_signal(signal_data)
                 signals_emitted += 1
                 logger.info(f"Signal emitted: {cand.pair} RR={cand.planned_rr:.2f}")
+            except RiskBlocked as e:
+                signals_rejected += 1
+                logger.info(f"Live signal not created: {e}")
             except Exception as e:
                 logger.exception(
                     f"Failed to post live signal for {cand.pair}: {e}",

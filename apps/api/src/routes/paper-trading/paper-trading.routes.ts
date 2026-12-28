@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 
+import { actorOf, audit } from '../../services/audit.service';
 import { proxyJson } from '../../utils/quant-engine';
 
 /**
@@ -14,12 +15,14 @@ export const paperTradingRoutes: FastifyPluginAsync = async (app: FastifyInstanc
   // POST /api/paper-trading/start
   app.post('/start', canControl, async (request, reply) => {
     request.log.info({ action: 'paper_trading_start', userId: request.user?.id }, 'Starting paper trading');
+    await audit({ kind: 'setting', actor: actorOf(request), message: 'Paper trading started' });
     return proxyJson('/paper-trading/start', request, reply, 'POST', 'proxy_paper_trading_start');
   });
 
   // POST /api/paper-trading/stop
   app.post('/stop', canControl, async (request, reply) => {
     request.log.info({ action: 'paper_trading_stop', userId: request.user?.id }, 'Stopping paper trading');
+    await audit({ kind: 'setting', actor: actorOf(request), message: 'Paper trading stopped' });
     return proxyJson('/paper-trading/stop', request, reply, 'POST', 'proxy_paper_trading_stop');
   });
 

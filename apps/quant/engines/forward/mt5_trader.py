@@ -214,6 +214,11 @@ class MT5PaperTrader(BasePaperTrader):
                     f"sl={cand.sl_price} tp={cand.tp_price} ({strategy.get('name')}, {tf})"
                 )
                 return  # one open trade per pair
+            # The trade may have been saved although the answer never arrived (the
+            # retry is then refused as a duplicate). Pick it up if so.
+            await self._restore_open_trades()
+            if await self.state.has_open_trade(pair):
+                return
 
     # ── Status ───────────────────────────────────────────────────────────────
 
