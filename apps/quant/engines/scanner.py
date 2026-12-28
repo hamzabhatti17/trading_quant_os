@@ -116,7 +116,7 @@ async def run_scan_for_active_strategies() -> Dict[str, Any]:
     
     # 1. Fetch active strategies from central API
     try:
-        active_strategies = await get_strategies(active_only=True)
+        active_strategies = await get_strategies(status_filter=["active"])
     except Exception as e:
         logger.exception(f"Failed to fetch active strategies from central API: {e}")
         return { "error": str(e) }
