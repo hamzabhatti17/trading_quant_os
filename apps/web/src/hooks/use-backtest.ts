@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { apiRequest, post } from '@/lib/api';
+import { ApiError, apiRequest, post } from '@/lib/api';
 
 import type {
   BacktestJobStatus,
@@ -24,6 +24,8 @@ export interface UseBacktestJobResult {
 
 const POLL_INTERVAL_MS = 2_000;
 const MAX_POLL_DURATION_MS = 30 * 60 * 1000;
+/** The job runs on the server, so a dropped request says nothing about it: ask again. */
+const MAX_MISSED_POLLS = 15;
 
 const TERMINAL_STATUSES: ReadonlySet<BacktestJobStatus['status']> = new Set([
   'complete',
@@ -59,6 +61,7 @@ export function useBacktestJob(jobId: string | null): UseBacktestJobResult {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const startedAt = Date.now();
+    let missed = 0;
 
     const fetchOnce = async () => {
       if (cancelled) return;
@@ -75,18 +78,13 @@ export function useBacktestJob(jobId: string | null): UseBacktestJobResult {
         setMessage(s.message ?? '');
 
         if (nextStatus === 'complete') {
-          try {
-            const [r, t] = await Promise.all([
-              apiRequest<BacktestReport>(`/backtest/report/${encodeURIComponent(jobId)}`),
-              apiRequest<BacktestTrade[]>(`/backtest/trades/${encodeURIComponent(jobId)}`),
-            ]);
-            if (cancelled) return;
-            setReport(r);
-            setTrades(Array.isArray(t) ? t : []);
-          } catch (e: unknown) {
-            if (cancelled) return;
-            setError(e instanceof Error ? e.message : 'Failed to load backtest report');
-          }
+          const [r, t] = await Promise.all([
+            apiRequest<BacktestReport>(`/backtest/report/${encodeURIComponent(jobId)}`),
+            apiRequest<BacktestTrade[]>(`/backtest/trades/${encodeURIComponent(jobId)}`),
+          ]);
+          if (cancelled) return;
+          setReport(r);
+          setTrades(Array.isArray(t) ? t : []);
           return;
         }
 
@@ -105,9 +103,15 @@ export function useBacktestJob(jobId: string | null): UseBacktestJobResult {
           return;
         }
 
+        missed = 0;
         timer = setTimeout(fetchOnce, POLL_INTERVAL_MS);
       } catch (e: unknown) {
         if (cancelled) return;
+        const temporary = e instanceof ApiError && (e.statusCode === 0 || e.statusCode >= 500);
+        if (temporary && ++missed <= MAX_MISSED_POLLS) {
+          timer = setTimeout(fetchOnce, POLL_INTERVAL_MS);
+          return;
+        }
         setError(e instanceof Error ? e.message : 'Failed to fetch backtest status');
         setStatus('failed');
       } finally {
