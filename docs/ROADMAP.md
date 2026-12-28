@@ -68,8 +68,8 @@ Start early: Binance offers no free full history of order book depth, so testing
 | Strategy | Levels from | Entry on | Status |
 |---|---|---|---|
 | BTC Trend FVG (swing) | 1d EMA50 trend | 4h | Tested: 2018-24 +61.1R, 2025-26 +1.3R after fees. Ready for paper |
-| BTC Level Intraday | 4h range, previous day high/low | 15m | To build. Needs new `key_level` rule type |
-| BTC Level Scalp | 1h/4h levels | 1m-5m plus order book confirmation | To build after Phase 3 data exists |
+| BTC Level Intraday | 4h range, previous day high/low | 15m | Tested, not good enough on BTC (below) |
+| BTC Level Scalp | 1h/4h levels | 1m-5m plus order book confirmation | Template only; waits for recorded order book data |
 
 First result for level entries on 15m (64 variants, 2018-2024; number profitable in both test periods):
 
@@ -81,6 +81,39 @@ First result for level entries on 15m (64 variants, 2018-2024; number profitable
 
 So intraday and scalping need futures-level fees with limit orders, and the backtest must model unfilled limit orders.
 A strategy goes to paper only if it passes the Phase 2 gate; it is not seeded just to have one.
+
+**`key_level` rule (done).** What a candle did at a level of a higher timeframe: `break`, `retest` or `sweep` of the
+high or low of the last N closed candles. `timeframe: 1d, lookback: 1` is the previous day's high and low.
+
+**Level research.** 5,832 variants per coin on BTC and ETH: 6 levels, 3 events, both sides, 3 trend filters, 3 stops,
+3 targets, 2 fee levels, on 15m, 30m and 1h candles. Ranked on data before 2024-03 only.
+
+- 15m entries: 7 % (taker) to 12 % (maker) of variants made money on BTC, 4 to 6 % after 2024-03.
+- Sweeps of a level lost on average on both coins, in both directions.
+- One group held on both coins: 1h entry, long only, 1d uptrend, break or retest, stop 3 ATR, target 1:3. The best of it,
+  the retest of the 24-hour high (`examples/level_retest_1h_v1.json`), was fixed before the later data was opened.
+
+The same rules in the backtester, last 30 % of each coin's history as out-of-sample:
+
+| Coin | Trades | Profit factor in-sample | Out-of-sample | Gate |
+|---|---|---|---|---|
+| BTC | 406 | 1.62 | 0.92 | Failed |
+| ETH | 395 | 1.55 | 0.94 | Failed |
+| SOL | 271 | 1.43 | 1.18 (62 trades) | Passed |
+
+SOL alone passing is weak evidence, because the same rules failed on the other two. The data after 2024-03 has now been
+looked at, so picking another variant by its result there would not be a fair test. The next fair test is paper trading.
+
+**Scalping fees.** Futures, stop 1.5 ATR, target 1:2, BTC in December 2026:
+
+| Entry on | Cost per trade, taker / maker | Win rate needed, taker / maker |
+|---|---|---|
+| 1m | 1.45R / 0.73R | 82 % / 58 % |
+| 5m | 0.55R / 0.27R | 52 % / 42 % |
+| 1h | 0.11R / 0.06R | 37 % / 35 % |
+
+So 1m entries are ruled out; 5m needs limit orders, wider stops and an edge from the order book. Forward testing does not
+model unfilled limit orders yet; it must before a maker strategy goes to paper.
 
 ## Phase 5: Risk engine and alerts
 
