@@ -46,6 +46,17 @@ export const VALID_STRATEGY_TRANSITIONS: Record<StrategyStatus, StrategyStatus[]
 };
 
 /**
+ * What must be proven before a strategy may enter a status: a passing backtest
+ * of its current rules, and enough good paper trades. The API enforces this.
+ */
+export const PROMOTION_GATES: Partial<Record<StrategyStatus, ReadonlyArray<'backtest' | 'paper'>>> = {
+  [StrategyStatus.HistoricalPassed]: ['backtest'],
+  [StrategyStatus.ForwardTesting]: ['backtest'],
+  [StrategyStatus.LiveApproved]: ['backtest', 'paper'],
+  [StrategyStatus.Active]: ['backtest', 'paper'],
+};
+
+/**
  * Evaluates whether a signal can transition from its current status to a proposed next status.
  *
  * @param current - The current status of the signal.

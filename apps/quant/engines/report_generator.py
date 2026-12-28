@@ -17,6 +17,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from apps.quant.engines.robustness import profit_factor as calc_profit_factor
 from apps.quant.engines.trade_simulator import SimulatedTrade
 
 
@@ -41,7 +42,7 @@ class BacktestReport:
     total_trades:    int
     win_count:       int
     loss_count:      int
-    expired_count:   int
+    expired_count:   int     # closed at expiry; also counted as a win or a loss
     win_rate:        float   # 0–1
     profit_factor:   float
     avg_planned_rr:  float
@@ -55,7 +56,9 @@ class BacktestReport:
     calmar_ratio:    float   # total return / |max drawdown|
 
     # ── P&L ───────────────────────────────────────────────────────────────────
-    total_pnl_r:     float   # sum of R gained/lost
+    total_pnl_r:     float   # sum of R gained/lost, after costs
+    gross_pnl_r:     float   # the same before costs
+    total_cost_r:    float   # fees, slippage and funding
     total_pnl_pct:   float   # % return on initial capital (fraction, e.g. 0.25 = 25 %)
     final_capital:   float
 
@@ -75,6 +78,13 @@ class BacktestReport:
 
     # ── Full trade log ────────────────────────────────────────────────────────
     trades:          list[SimulatedTrade]
+
+    # ── Filled in by the backtester ───────────────────────────────────────────
+    expiry_candles:  int  = 0
+    costs:           dict = field(default_factory=dict)
+    robustness:      dict = field(default_factory=dict)   # see engines/robustness.py
+    verdict:         dict = field(default_factory=dict)   # {passed, checks}
+    official:        bool = False    # run with the strategy's own settings, so it counts for promotion
 
 
 # ── Report Generator ──────────────────────────────────────────────────────────
@@ -123,20 +133,20 @@ def generate_report(
 
     Notes
     -----
-    * **Sharpe ratio**: computed using per-trade % returns, annualised with
-      ``√252`` (daily approximation; adjust for intraday if needed).
+    * All results are after costs. A trade that expired counts as a win or a
+      loss by its real result, like any other.
+    * **Sharpe ratio**: per-trade returns, annualised by the number of trades
+      per year in the tested period.
     * **Calmar ratio**: ``total_pnl_pct / |max_drawdown|``; 0 when drawdown is 0.
-    * **Expired trades** are excluded from all win/loss statistics but are
-      included in the total trade count (``expired_count``).
-    * **Equity curve** is built on a compound basis: each trade's R-multiple is
-      converted to a percentage gain/loss and applied to the running capital.
+    * **Equity curve** compounds: each trade risks *risk_per_trade* of the
+      capital at that time.
     """
 
     # ── Partition trades ──────────────────────────────────────────────────────
-    closed  = [t for t in trades if t.outcome in ("win", "loss")]
-    wins    = [t for t in closed  if t.outcome == "win"]
-    losses  = [t for t in closed  if t.outcome == "loss"]
-    expired = [t for t in trades  if t.outcome == "expired"]
+    closed  = trades
+    wins    = [t for t in closed if t.pnl_r > 0]
+    losses  = [t for t in closed if t.pnl_r <= 0]
+    expired = [t for t in closed if t.outcome == "expired"]
 
     total      = len(closed)
     win_count  = len(wins)
@@ -144,7 +154,7 @@ def generate_report(
     win_rate   = win_count / total if total > 0 else 0.0
 
     # Sort closed trades by exit time for time-series calculations
-    closed_sorted = sorted(closed, key=lambda x: x.exit_time or datetime.min)
+    closed_sorted = sorted(closed, key=lambda x: x.exit_time)
 
     # ── Per-trade % P&L (compound) ────────────────────────────────────────────
     def _pnl_pct(t: SimulatedTrade) -> float:
@@ -163,14 +173,7 @@ def generate_report(
     total_pnl_r   = sum(t.pnl_r for t in closed)
 
     # ── Profit factor ─────────────────────────────────────────────────────────
-    gross_win  = sum(t.pnl_r for t in wins)
-    gross_loss = abs(sum(t.pnl_r for t in losses))
-    if gross_loss > 0:
-        profit_factor = gross_win / gross_loss
-    elif gross_win > 0:
-        profit_factor = float("inf")
-    else:
-        profit_factor = 0.0
+    profit_factor = calc_profit_factor(np.array([t.pnl_r for t in closed], dtype=float))
 
     # ── Max drawdown — capital-based ──────────────────────────────────────────
     eq_series   = pd.Series(equity_curve, dtype=float)
@@ -186,8 +189,9 @@ def generate_report(
 
     # ── Sharpe ratio (annualised) ─────────────────────────────────────────────
     returns = pd.Series([_pnl_pct(t) for t in closed_sorted], dtype=float)
-    if len(returns) > 1 and returns.std() > 0:
-        sharpe = float(returns.mean() / returns.std() * np.sqrt(252))
+    years   = (datetime.fromisoformat(end_date) - datetime.fromisoformat(start_date)).days / 365.25
+    if len(returns) > 1 and returns.std() > 0 and years > 0:
+        sharpe = float(returns.mean() / returns.std() * np.sqrt(len(returns) / years))
     else:
         sharpe = 0.0
 
@@ -195,7 +199,7 @@ def generate_report(
     calmar = (total_pnl_pct / abs(max_drawdown)) if max_drawdown != 0 else 0.0
 
     # ── RR analysis ───────────────────────────────────────────────────────────
-    actual_rrs     = [t.actual_rr for t in closed if t.actual_rr is not None]
+    actual_rrs     = [t.actual_rr for t in closed]
     avg_planned_rr = (
         sum(t.planned_rr for t in trades) / len(trades) if trades else 0.0
     )
@@ -210,19 +214,13 @@ def generate_report(
     )
 
     # Missed R: how much planned RR was left on table for winning trades
-    missed_r_list      = [
-        (t.planned_rr - t.actual_rr)
-        for t in wins
-        if t.actual_rr is not None
-    ]
+    missed_r_list      = [t.planned_rr - t.actual_rr for t in wins]
     missed_r_per_trade = sum(missed_r_list) / len(missed_r_list) if missed_r_list else 0.0
 
     # ── Monthly P&L breakdown ─────────────────────────────────────────────────
     monthly_buckets: dict[str, list[float]] = defaultdict(list)
     for t in closed:
-        if t.exit_time:
-            key = t.exit_time.strftime("%Y-%m")
-            monthly_buckets[key].append(_pnl_pct(t))
+        monthly_buckets[t.exit_time.strftime("%Y-%m")].append(_pnl_pct(t))
     monthly_pnl: dict[str, float] = {
         k: round(sum(v) * 100, 4)           # store as percent (e.g. 3.5 = 3.5 %)
         for k, v in sorted(monthly_buckets.items())
@@ -240,8 +238,8 @@ def generate_report(
 
         result: dict[str, dict] = {}
         for key, group in sorted(groups.items()):
-            grp_wins = [x for x in group if x.outcome == "win"]
-            grp_rrs  = [x.actual_rr for x in group if x.actual_rr is not None]
+            grp_wins = [x for x in group if x.pnl_r > 0]
+            grp_rrs  = [x.actual_rr for x in group]
             result[key] = {
                 "count":    len(group),
                 "win_rate": round(len(grp_wins) / len(group), 4) if group else 0.0,
@@ -277,6 +275,8 @@ def generate_report(
         calmar_ratio=round(calmar, 4),
         # P&L
         total_pnl_r=round(total_pnl_r, 4),
+        gross_pnl_r=round(sum(t.gross_r for t in closed), 4),
+        total_cost_r=round(sum(t.cost_r for t in closed), 4),
         total_pnl_pct=round(total_pnl_pct, 4),
         final_capital=round(final_capital, 2),
         # Excursion

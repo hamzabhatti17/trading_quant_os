@@ -263,12 +263,12 @@ export async function processHealthRecalc(job: Job<HealthRecalcJobData>) {
         calculated_at: new Date(),
       });
 
-    // If strategy state degradation changes, update the strategy table status to 'degrading'
+    // Only an active strategy can degrade (see VALID_STRATEGY_TRANSITIONS)
     if (metrics.is_degrading) {
       await workerDb
         .update(strategies)
         .set({ status: 'degrading', updated_at: new Date() })
-        .where(eq(strategies.id, strategyId));
+        .where(and(eq(strategies.id, strategyId), eq(strategies.status, 'active')));
     }
 
     // Send push notification if strategy just transitioned to degrading (was NOT degrading before)

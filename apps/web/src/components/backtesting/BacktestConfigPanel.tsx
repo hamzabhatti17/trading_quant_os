@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select';
 import { Play, Settings2, Calendar, DollarSign, Percent } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { CostMarket } from './backtest.types';
 
 export interface BacktestConfig {
   strategyId: string;
@@ -23,6 +24,8 @@ export interface BacktestConfig {
   endDate: string;
   initialCapital: number;
   riskPerTrade: number;
+  /** 'own' = the costs set in the strategy; only that run counts for promotion. */
+  market: CostMarket | 'own';
 }
 
 interface BacktestConfigPanelProps {
@@ -43,7 +46,12 @@ const QUICK_RANGES = [
   { label: '10Y', years: 10 },
 ];
 
-const TIMEFRAME_OPTIONS = ['1m', '5m', '15m', '1h', '4h', '1d'];
+const MARKET_OPTIONS: { value: BacktestConfig['market']; label: string }[] = [
+  { value: 'own', label: "Strategy's own" },
+  { value: 'spot', label: 'Compare: spot' },
+  { value: 'futures_taker', label: 'Compare: futures (taker)' },
+  { value: 'futures_maker', label: 'Compare: futures (maker)' },
+];
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -70,9 +78,7 @@ export function BacktestConfigPanel({
   onRun,
   canRun,
 }: BacktestConfigPanelProps) {
-  const availableStrategies = strategies.filter(
-    (s) => s.status === StrategyStatus.Draft || s.status === StrategyStatus.Active
-  );
+  const availableStrategies = strategies.filter((s) => s.status !== StrategyStatus.Retired);
 
   const updateField = <K extends keyof BacktestConfig>(key: K, value: BacktestConfig[K]) => {
     onConfigChange({ ...config, [key]: value });
@@ -192,21 +198,28 @@ export function BacktestConfigPanel({
           )}
         </div>
 
-        {/* TIMEFRAME */}
+        {/* COSTS */}
         <div className="space-y-1.5">
-          <Label className="text-xs text-text-secondary font-semibold">Timeframe</Label>
-          <Select value={config.timeframe} onValueChange={(v) => updateField('timeframe', v)}>
+          <Label className="text-xs text-text-secondary font-semibold">Fees, slippage and funding</Label>
+          <Select
+            value={config.market}
+            onValueChange={(v) => updateField('market', v as BacktestConfig['market'])}
+          >
             <SelectTrigger className="bg-bg-elevated border-border-default text-text-primary h-9.5">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-bg-surface border-border-default text-text-primary">
-              {TIMEFRAME_OPTIONS.map((tf) => (
-                <SelectItem key={tf} value={tf}>
-                  {tf}
+              {MARKET_OPTIONS.map((m) => (
+                <SelectItem key={m.value} value={m.value}>
+                  {m.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <p className="text-[10px] text-text-secondary">
+            Signals on {config.timeframe} candles. Only a run with the strategy&apos;s own costs counts for
+            promotion.
+          </p>
         </div>
 
         {/* DATE RANGE */}

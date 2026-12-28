@@ -33,7 +33,9 @@ from apps.quant.strategies.live_eval import (
     parse_rules,
     tf_value,
 )
-from apps.quant.utils.api_client import update_signal_status
+from apps.quant.engines.costs import resolve_costs
+from apps.quant.engines.forward.paper_trade_state import OpenPaperTrade
+from apps.quant.utils.api_client import get_open_paper_signals
 
 
 class MT5PaperTrader(BasePaperTrader):
@@ -101,7 +103,48 @@ class MT5PaperTrader(BasePaperTrader):
 
     # ── Polling ──────────────────────────────────────────────────────────────
 
+    async def _restore_open_trades(self) -> None:
+        """
+        Pick up paper trades that were open when the engine last stopped, and
+        replay the candles since their entry so no stop or target is missed.
+        """
+        fine = TIMEFRAME_DELTA[self.FINE_TIMEFRAME]
+        by_id = {s["id"]: s for s in self.strategies}
+        for signal in await get_open_paper_signals():
+            pair = signal["pair"]
+            if pair not in self.pairs or await self.state.has_open_trade(pair):
+                continue
+            opened = pd.Timestamp(signal.get("executed_at") or signal["triggered_at"]).to_pydatetime()
+            strategy = by_id.get(signal["strategy_id"])
+            rules = parse_rules(strategy["rules_json"]) if strategy else None
+            await self.state.open_trade(OpenPaperTrade(
+                signal_id=signal["id"],
+                pair=pair,
+                direction="long" if float(signal["tp_price"]) > float(signal["entry_price"]) else "short",
+                entry_price=float(signal["entry_price"]),
+                sl_price=float(signal["sl_price"]),
+                tp_price=float(signal["tp_price"]),
+                planned_rr=float(signal["planned_rr"]),
+                strategy_id=signal["strategy_id"],
+                opened_at=opened,
+                expiry_at=opened + timedelta(minutes=int(signal["expiry_minutes"])),
+                costs=resolve_costs(rules, pair) if rules else None,
+            ))
+            entry_candle = pd.Timestamp(opened).floor(fine).to_pydatetime()
+            self._entry_after[pair] = entry_candle
+            self._last_seen[(pair, self.FINE_TIMEFRAME)] = entry_candle - fine
+
     async def _poll_loop(self) -> None:
+        restored = False
+        while self._running and not restored:
+            try:
+                await self._restore_open_trades()
+                restored = True
+            except Exception as exc:
+                # Usually the API is still starting. Trading without knowing
+                # what is open could enter the same pair twice, so wait.
+                logger.warning(f"{self.LABEL} paper trader: could not load open trades, retrying: {exc}")
+                await asyncio.sleep(self.POLL_SECONDS)
         while self._running:
             for pair in self.pairs:
                 for tf in self._timeframes(pair):
@@ -140,23 +183,17 @@ class MT5PaperTrader(BasePaperTrader):
         delta = TIMEFRAME_DELTA.get(tf, timedelta(hours=1))
         closed_at = candle["time"] + delta
 
-        # 1. Manage the open trade, using only candles that began after entry.
+        # 1. Manage the open trade (stop, target, then expiry), using only
+        #    candles that began after entry.
         if await self.state.has_open_trade(pair) and candle["time"] >= self._entry_after.get(pair, closed_at):
             await self.state.update_price(pair, candle["close"])
             await self._check_trade_outcome(pair, candle)
+            await self._check_expiry(pair, candle, closed_at)
 
         # 2. Look for a new signal on the candle that has just closed.
         is_current = (datetime.now(timezone.utc) - closed_at) <= max(delta, timedelta(minutes=10))
         if is_newest and is_current and not await self.state.has_open_trade(pair):
             await self._scan(pair, tf, candle["time"])
-
-        # 3. Expiry.
-        for exp_pair in await self.state.check_expired():
-            trade = await self.state.get_trade(exp_pair)
-            if trade:
-                logger.info(f"Paper trade expired: {exp_pair} signal={trade.signal_id}")
-                await update_signal_status(trade.signal_id, "expired")
-                await self.state.close_trade(exp_pair)
 
     async def _scan(self, pair: str, tf: str, candle_time: datetime) -> None:
         for strategy, rules in self._signal_map[pair].get(tf, []):

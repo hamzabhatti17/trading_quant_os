@@ -38,7 +38,14 @@ Done when: every System row is truthful, the socket stays connected, and a kille
 4. In-sample / out-of-sample split, walk-forward, Monte Carlo drawdown, minimum trade count.
 5. Promotion gate: draft -> backtest verified -> paper -> live, enforced by the API.
 
-This comes before new strategies: the current backtester ignores fees and makes losing strategies look good.
+Done. Notes:
+
+- A run counts for promotion only with the strategy's own costs and its current rules and limits; the newest run per pair decides.
+- Gate limits live in `apps/quant/engines/robustness.py` (backtest) and `apps/api/src/services/promotion-gate.service.ts` (paper: 30 days, 20 closed trades, positive after costs, win rate within 15 points of the backtest).
+- Rules stay fixed in every walk-forward window; nothing is re-fitted.
+- Funding is a flat estimate (0.01% per 8 hours), not the historical rate.
+
+This comes before new strategies: the old backtester ignored fees and made losing strategies look good.
 
 ## Phase 3: Order book and order flow
 

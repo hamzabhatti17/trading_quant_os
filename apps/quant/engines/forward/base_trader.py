@@ -12,7 +12,8 @@ from apps.quant.engines.forward.paper_trade_state import (
     PaperTradeStateManager,
     OpenPaperTrade,
 )
-from apps.quant.utils.api_client import post_signal, record_outcome, update_signal_status
+from apps.quant.engines.costs import resolve_costs
+from apps.quant.utils.api_client import post_signal, record_outcome
 from apps.quant.strategies.rule_evaluator import evaluate_rules, SignalCandidate
 from apps.quant.strategies.rules_schema import StrategyRulesJSON
 from apps.quant.config.pairs import PAIRS
@@ -78,63 +79,60 @@ class BasePaperTrader(ABC):
 
         # Check open trade outcomes
         await self._check_trade_outcome(pair, candle)
+        await self._check_expiry(pair, candle, candle["time"] + timedelta(hours=1))
 
         # Only scan if no open trade
         if not await self.state.has_open_trade(pair):
             await self._scan_and_signal(pair)
 
-        # Check expiry on all trades
-        expired = await self.state.check_expired()
-        for exp_pair in expired:
-            trade = await self.state.get_trade(exp_pair)
-            if trade:
-                logger.info(
-                    f"Paper trade expired: {exp_pair} signal={trade.signal_id}"
-                )
-                await update_signal_status(trade.signal_id, "expired")
-                await self.state.close_trade(exp_pair)
-
     async def _check_trade_outcome(self, pair: str, candle: dict) -> None:
-        """Check if SL or TP was hit on current candle."""
+        """
+        Close the open trade if this candle reached its stop or target. As in the
+        backtester, the stop counts first when both were reached, and a candle
+        that opens beyond the stop exits at that open.
+        """
         trade = await self.state.get_trade(pair)
         if not trade:
             return
+        side = 1 if trade.direction == "long" else -1
+        opened = float(candle["open"])
+        good, bad = (float(candle["high"]), float(candle["low"]))[::side]
 
-        high  = float(candle["high"])
-        low   = float(candle["low"])
-        close = float(candle["close"])
+        if (bad - trade.sl_price) * side <= 0:
+            gapped = (opened - trade.sl_price) * side < 0
+            await self._close(trade, opened if gapped else trade.sl_price, candle["time"])
+        elif (good - trade.tp_price) * side >= 0:
+            await self._close(trade, trade.tp_price, candle["time"], hit_target=True)
 
-        sl_hit = (trade.direction == "long"  and low  <= trade.sl_price) or \
-                 (trade.direction == "short" and high >= trade.sl_price)
-        tp_hit = (trade.direction == "long"  and high >= trade.tp_price) or \
-                 (trade.direction == "short" and low  <= trade.tp_price)
+    async def _check_expiry(self, pair: str, candle: dict, closed_at: datetime) -> None:
+        """Close the open trade at this candle's close once its time is up."""
+        trade = await self.state.get_trade(pair)
+        if trade and closed_at >= trade.expiry_at:
+            await self._close(trade, float(candle["close"]), closed_at, note="Closed at expiry")
 
-        if tp_hit:
-            outcome     = "win"
-            exit_price  = trade.tp_price
-        elif sl_hit:
-            outcome     = "loss"
-            exit_price  = trade.sl_price
-        else:
-            return  # trade still open
-
-        r_val = abs(exit_price - trade.entry_price) / abs(trade.entry_price - trade.sl_price) \
-            if (trade.entry_price - trade.sl_price) != 0 else 0.0
-        logger.info(
-            f"Paper trade {outcome.upper()}: {pair} exit={exit_price} R={r_val:.2f}"
-        )
-
+    async def _close(
+        self, trade: OpenPaperTrade, exit_price: float, at: datetime,
+        hit_target: bool = False, note: str | None = None,
+    ) -> None:
+        """Record the result after costs and free the pair for the next trade."""
+        side = 1 if trade.direction == "long" else -1
+        risk = (trade.entry_price - trade.sl_price) * side
+        net_r = (exit_price - trade.entry_price) * side / risk if risk > 0 else 0.0
+        if trade.costs and risk > 0:
+            hours = max((at - trade.opened_at) / timedelta(hours=1), 0.0)
+            net_r -= trade.costs.cost_per_unit(trade.entry_price, exit_price, hit_target, hours) / risk
+        outcome = "win" if net_r > 0 else "loss"
+        logger.info(f"Paper trade {outcome.upper()}: {trade.pair} exit={exit_price} R={net_r:.2f}")
         await record_outcome(
             trade.signal_id,
             {
-                "outcome":         outcome,
-                "close_price":     exit_price,
-                "actual_pnl":      None,  # quant engine doesn't track $ P&L
-                "max_favorable_r": trade.max_favorable_r,
-                "max_adverse_r":   trade.max_adverse_r,
+                "outcome":     outcome,
+                "close_price": exit_price,
+                "actual_rr":   round(net_r, 4),
+                "human_notes": note,
             },
         )
-        await self.state.close_trade(pair)
+        await self.state.close_trade(trade.pair)
 
     async def _scan_and_signal(self, pair: str) -> None:
         """
@@ -185,12 +183,23 @@ class BasePaperTrader(ABC):
         asset_class = (
             PAIRS[pair].asset_class.value if pair in PAIRS else "crypto"
         )
+        try:
+            costs = resolve_costs(StrategyRulesJSON.model_validate(strategy["rules_json"]), pair)
+        except ValueError as e:
+            logger.error(f"No paper trade for {pair}, strategy {strategy['id']}: {e}")
+            return False
+        opened_at = datetime.now(timezone.utc)
         signal_data = {
             "strategy_id":      strategy["id"],
             "strategy_version": strategy.get("version", 1),
             "asset_class":      asset_class,
             "pair":             pair,
             "type":             "paper",
+            "direction":        cand.direction,
+            # The paper trade is entered at once: "Executed" is what lets the
+            # API accept its result later and keeps it out of signal expiry.
+            "status":           "Executed",
+            "executed_at":      opened_at.isoformat(),
             "entry_price":      cand.entry_price,
             "sl_price":         cand.sl_price,
             "tp_price":         cand.tp_price,
@@ -211,9 +220,7 @@ class BasePaperTrader(ABC):
             return False
 
         # Open paper trade in state manager
-        expiry_dt = datetime.now(timezone.utc) + timedelta(
-            minutes=strategy.get("signal_expiry_minutes", 240)
-        )
+        expiry_dt = opened_at + timedelta(minutes=strategy.get("signal_expiry_minutes", 240))
         trade = OpenPaperTrade(
             signal_id   = signal_id,
             pair        = pair,
@@ -223,8 +230,9 @@ class BasePaperTrader(ABC):
             tp_price    = cand.tp_price,
             planned_rr  = cand.planned_rr,
             strategy_id = strategy["id"],
-            opened_at   = datetime.now(timezone.utc),
+            opened_at   = opened_at,
             expiry_at   = expiry_dt,
+            costs       = costs,
         )
         await self.state.open_trade(trade)
         return True

@@ -6,6 +6,7 @@ import { MetricCard } from './MetricCard';
 import { MonthlyHeatmap } from './MonthlyHeatmap';
 import { BreakdownTable } from './BreakdownTable';
 import { EquityCurveLineChart } from './EquityCurveLineChart';
+import { RobustnessPanel } from './RobustnessPanel';
 import { formatRR } from '@quant-os/shared-utils';
 import { Activity, TrendingUp, Sun } from 'lucide-react';
 
@@ -60,6 +61,8 @@ export function OverviewTab({ report, trades }: OverviewTabProps) {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      <RobustnessPanel report={report} />
+
       {/* ROW 1 — 6 CORE METRICS */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <MetricCard
@@ -77,7 +80,7 @@ export function OverviewTab({ report, trades }: OverviewTabProps) {
         <MetricCard
           label="Total Trades"
           value={report.total_trades.toString()}
-          sublabel={`${report.expired_count} expired`}
+          sublabel={`${report.expired_count} closed at expiry`}
           tone="info"
         />
         <MetricCard

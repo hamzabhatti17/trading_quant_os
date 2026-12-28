@@ -9,6 +9,7 @@ export * from './devices';
 export * from './ai-strategy-drafts';
 export * from './users';
 export * from './sessions';
+export * from './backtest-runs';
 
 import { aiInsights } from './ai-insights';
 import { pushDevices } from './devices';

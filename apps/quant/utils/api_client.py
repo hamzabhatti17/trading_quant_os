@@ -199,11 +199,9 @@ async def record_outcome(signal_id: str, outcome_data: Dict[str, Any]) -> Dict[s
     """Record a trade outcome (win / loss / early_exit / breakeven) on a closed signal.
 
     Maps to POST /api/signals/:id/outcome. The RecordOutcomeBody schema only
-    accepts: outcome, actual_pnl, close_price, human_notes. Extra fields like
-    max_favorable_r / max_adverse_r are dropped — they're tracked in
-    paper_trade_state but not persisted to the central signals table.
+    accepts: outcome, actual_pnl, actual_rr, close_price, human_notes.
     """
-    allowed_keys = {"outcome", "actual_pnl", "close_price", "human_notes"}
+    allowed_keys = {"outcome", "actual_pnl", "actual_rr", "close_price", "human_notes"}
     payload = {k: v for k, v in outcome_data.items() if k in allowed_keys}
     response = await _request_with_retry(
         "POST", f"/api/signals/{signal_id}/outcome", json_data=payload
@@ -211,6 +209,18 @@ async def record_outcome(signal_id: str, outcome_data: Dict[str, Any]) -> Dict[s
     if isinstance(response, dict) and "data" in response:
         return response["data"]
     return response
+
+async def get_open_paper_signals() -> List[Dict[str, Any]]:
+    """Paper trades that were entered and have no result yet, oldest first."""
+    response = await _request_with_retry(
+        "GET", "/api/signals",
+        params={"type": "paper", "status": "Executed", "sort": "triggered_at:asc", "limit": 100},
+    )
+    return response["data"]["items"]
+
+async def post_backtest_result(result: Dict[str, Any]) -> None:
+    """Save a finished backtest; its verdict decides whether the strategy may be promoted."""
+    await _request_with_retry("POST", "/api/backtest/results", json_data=result)
 
 async def get_strategy(strategy_id: str) -> Dict[str, Any]:
     """Fetch strategy details by strategy ID."""

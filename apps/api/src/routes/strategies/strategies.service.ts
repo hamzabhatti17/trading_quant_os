@@ -6,6 +6,7 @@ import Redis from 'ioredis';
 
 import { db } from '../../db/client';
 import { strategies, strategyHealth, signals, strategyStatusEnum } from '../../db/schema';
+import { PromotionGateService } from '../../services/promotion-gate.service';
 import { AppError } from '../../utils/typed-errors';
 
 import {
@@ -584,6 +585,7 @@ export class StrategiesService {
     if (!canTransitionTo(currentStatus, nextStatus)) {
       throw AppError.invalidTransition(currentStatus, nextStatus);
     }
+    await new PromotionGateService(this.dbClient).assertAllowed(current, nextStatus);
 
     const updatedNotes = body.notes
       ? current.notes

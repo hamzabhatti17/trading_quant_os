@@ -3,8 +3,6 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { ApiError, get } from '@/lib/api';
 import {
   useStrategy,
   useStrategyHealth,
@@ -21,12 +19,8 @@ import {
   useDismissAllInsights,
 } from '@/hooks/use-ai-insights';
 import { useSignals } from '@/hooks/use-signals';
-import {
-  useForwardTestProgress,
-  MIN_FORWARD_DAYS,
-  MIN_FORWARD_SIGNALS,
-  MAX_WR_DEVIATION,
-} from '@/hooks/use-forward-test-progress';
+import { useStrategyGate } from '@/hooks/use-strategy-gate';
+import { GateChecks } from '@/components/strategy/GateChecks';
 import {
   usePaperTradingStatus,
   OpenPaperTrade,
@@ -55,21 +49,10 @@ import {
   ArrowLeft, Cpu, Activity, AlertTriangle, Play, Edit, RefreshCw,
   ShieldAlert, Clock, Brain, Sparkles, X, ChevronRight,
   Sliders, TrendingUp, CheckCircle2, FlaskConical, GitBranch, Eye, ArrowRight,
-  XCircle, LineChart, ExternalLink, BarChart3, Layers as LayersIcon,
+  LineChart, ExternalLink, BarChart3, Layers as LayersIcon,
 } from 'lucide-react';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-interface StatsResponse {
-  summary?: {
-    total_count?: number;
-    win_rate?: number;
-    profit_factor?: number;
-    r_capture_rate?: number;
-    avg_actual_rr?: number;
-    avg_planned_rr?: number;
-  };
-}
-
 const getStatusBadgeStyles = (status: StrategyStatus) => {
   const styles: Record<StrategyStatus, string> = {
     [StrategyStatus.Draft]: 'bg-bg-elevated border-border-default text-text-secondary',
@@ -104,19 +87,7 @@ const SIDE_STATUSES: StrategyStatus[] = [
   StrategyStatus.Retired,
 ];
 
-// ─── Forward Test Progress Card ───────────────────────────────────────────────
-function ProgressBar({ value, max, color }: { value: number; max: number; color: string }) {
-  const pct = Math.min(100, Math.round((value / max) * 100));
-  return (
-    <div className="w-full bg-bg-elevated rounded-full h-2 overflow-hidden">
-      <div
-        className={`h-2 rounded-full transition-all duration-500 ${color}`}
-        style={{ width: `${pct}%` }}
-      />
-    </div>
-  );
-}
-
+// ─── Forward Test ─────────────────────────────────────────────────────────────
 interface ForwardTestTabProps {
   strategy: Strategy;
   onApprove: () => void;
@@ -140,18 +111,11 @@ function ForwardTestTab({ strategy, onApprove, isApproving }: ForwardTestTabProp
     }
   };
 
-  // Compute forward test readiness (days, signals, WR deviation)
-  const { data: progress, isLoading: isProgressLoading } = useForwardTestProgress(strategy);
-  const {
-    days_elapsed,
-    paper_signal_count,
-    live_wr,
-    backtest_wr,
-    deviation,
-    is_ready,
-    criteria,
-    has_insufficient_data,
-  } = progress;
+  // The API checks the same gate when the status changes
+  const { data: gate, isLoading: isGateLoading } = useStrategyGate(strategy.id);
+  const paper = gate?.paper;
+  const is_ready = !!gate && gate.backtest.passed && gate.paper.passed;
+  const has_insufficient_data = (paper?.closed_trades ?? 0) < 5;
 
   // Paper signals for the trade log (existing endpoint keeps client UI consistent)
   const { data: paperSignalsData, isLoading: isPaperLoading } = useSignals({
@@ -195,19 +159,48 @@ function ForwardTestTab({ strategy, onApprove, isApproving }: ForwardTestTabProp
     }
   }
 
-  // Build a "missing" tooltip for the disabled approve button
-  const missing: string[] = [];
-  if (!criteria.days_met) missing.push(`${MIN_FORWARD_DAYS - Math.floor(days_elapsed)} more days`);
-  if (!criteria.signals_met) missing.push(`${MIN_FORWARD_SIGNALS - paper_signal_count} more paper signals`);
-  if (!criteria.deviation_met) missing.push(`WR deviation ${(deviation * 100).toFixed(0)}% (max ${MAX_WR_DEVIATION * 100}%)`);
-  const missingTooltip = missing.length > 0 ? `Still needs: ${missing.join(', ')}` : '';
-
-  // Pull profit factor + r_capture from the stats response via a second hook
-  const { profit_factor: paperProfitFactor, r_capture_rate: paperRCapture } =
-    useForwardTestStats(strategy.id);
-
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {/* ─── BACKTEST GATE ───────────────────────────────────────────────────── */}
+      <div className="p-6 rounded-2xl border border-border-default bg-bg-surface space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
+            <BarChart3 className="w-5 h-5 text-accent-blue" />
+            Backtest Gate
+          </h3>
+          <Link
+            href={`/backtesting?strategy_id=${strategy.id}`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-blue hover:text-accent-blue/80"
+          >
+            Open Backtesting Lab <ArrowRight className="w-3 h-3" />
+          </Link>
+        </div>
+        <p className="text-xs text-text-secondary">
+          Every pair needs a passing backtest of the current settings before paper trading. Changing a rule or a
+          limit means testing again.
+        </p>
+        {isGateLoading && <Skeleton className="h-16 w-full bg-bg-elevated" />}
+        {!isGateLoading && !gate && (
+          <p className="text-xs text-accent-orange">The gate could not be loaded. Reload the page to try again.</p>
+        )}
+        {gate?.backtest.pairs.map((p) => (
+          <div key={p.pair} className="p-4 rounded-xl bg-bg-elevated border border-border-default space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-mono font-bold text-sm text-text-primary">{p.pair}</span>
+              <span className={`font-bold ${p.passed ? 'text-accent-green' : 'text-accent-orange'}`}>
+                {p.run_id === null ? 'Not tested yet' : p.passed ? 'Passed' : 'Not passed'}
+                {p.tested_at && (
+                  <span className="font-normal text-text-secondary">
+                    {' '}· {formatDistanceToNow(new Date(p.tested_at), { addSuffix: true })}
+                  </span>
+                )}
+              </span>
+            </div>
+            {p.checks.length > 0 && <GateChecks checks={p.checks} />}
+          </div>
+        ))}
+      </div>
+
       {/* ─── FORWARD TESTING STATUS CARD ─────────────────────────────────────── */}
       <div className="p-6 rounded-2xl border border-border-default bg-bg-surface space-y-5">
         <div className="flex items-center justify-between">
@@ -232,62 +225,41 @@ function ForwardTestTab({ strategy, onApprove, isApproving }: ForwardTestTabProp
 
         {(isForwardTesting || is_ready) && (
           <div className="space-y-5">
-            {/* Progress checklist */}
-            <div className="space-y-3">
-              <ProgressRow
-                label="Days elapsed"
-                valueText={`${Math.floor(days_elapsed)} / ${MIN_FORWARD_DAYS} minimum`}
-                met={criteria.days_met}
-                value={days_elapsed}
-                max={MIN_FORWARD_DAYS}
-              />
-              <ProgressRow
-                label="Paper signals"
-                valueText={`${paper_signal_count} / ${MIN_FORWARD_SIGNALS} minimum`}
-                met={criteria.signals_met}
-                value={paper_signal_count}
-                max={MIN_FORWARD_SIGNALS}
-              />
-              <DeviationRow
-                deviation={deviation}
-                backtestWR={backtest_wr}
-                maxDeviation={MAX_WR_DEVIATION}
-              />
-            </div>
+            {paper && <GateChecks checks={paper.checks} />}
 
             {/* Key metrics */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <KeyMetric
                 label="Paper Win Rate"
-                value={formatPct(live_wr)}
+                value={formatPct(paper?.win_rate)}
                 insufficient={has_insufficient_data}
                 icon={<TrendingUp className="w-3.5 h-3.5" />}
               />
               <KeyMetric
                 label="Paper Profit Factor"
-                value={paperProfitFactor !== null ? paperProfitFactor.toFixed(2) : '--'}
+                value={formatDec(paper?.profit_factor)}
                 insufficient={has_insufficient_data}
                 icon={<BarChart3 className="w-3.5 h-3.5" />}
               />
               <KeyMetric
-                label="Deviation vs Backtest"
-                value={`${(deviation * 100).toFixed(0)}%`}
-                subtext={`Backtest ${formatPct(backtest_wr)}`}
-                insufficient={has_insufficient_data}
-                accent={deviation > MAX_WR_DEVIATION ? 'orange' : 'green'}
+                label="Backtest Win Rate"
+                value={formatPct(paper?.backtest_win_rate)}
+                insufficient={!gate?.backtest.pairs.some((p) => p.run_id)}
                 icon={<LineChart className="w-3.5 h-3.5" />}
               />
               <KeyMetric
-                label="R-Capture Rate"
-                value={paperRCapture !== null ? formatPct(paperRCapture) : '--'}
+                label="Paper Result"
+                value={`${formatDec(paper?.net_r)}R`}
+                subtext="After costs"
                 insufficient={has_insufficient_data}
+                accent={(paper?.net_r ?? 0) > 0 ? 'green' : 'orange'}
                 icon={<Activity className="w-3.5 h-3.5" />}
               />
             </div>
 
             {/* Approve button (visible always in ForwardTesting, disabled until ready) */}
             {isForwardTesting && (
-              <span title={is_ready ? '' : missingTooltip} className="block w-full">
+              <span title={is_ready ? '' : 'All checks above must be met first'} className="block w-full">
                 <Button
                   onClick={() => setShowApproveModal(true)}
                   disabled={!is_ready || isApproving}
@@ -571,18 +543,7 @@ function ForwardTestTab({ strategy, onApprove, isApproving }: ForwardTestTabProp
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
-            <ChecklistRow
-              met
-              label={`Days elapsed: ${Math.floor(days_elapsed)} ≥ ${MIN_FORWARD_DAYS}`}
-            />
-            <ChecklistRow
-              met
-              label={`Paper signals: ${paper_signal_count} ≥ ${MIN_FORWARD_SIGNALS}`}
-            />
-            <ChecklistRow
-              met
-              label={`WR deviation: ${(deviation * 100).toFixed(0)}% within ${MAX_WR_DEVIATION * 100}% threshold`}
-            />
+            {paper && <GateChecks checks={paper.checks} />}
             <div className="flex items-start gap-2 p-3 rounded-lg bg-accent-yellow/5 border border-accent-yellow/20 mt-2">
               <AlertTriangle className="w-4 h-4 text-accent-yellow flex-shrink-0 mt-0.5" />
               <span className="text-xs text-text-secondary">
@@ -612,87 +573,12 @@ function ForwardTestTab({ strategy, onApprove, isApproving }: ForwardTestTabProp
         </DialogContent>
       </Dialog>
 
-      {/* Loading hint while data is being fetched */}
-      {isProgressLoading && !isForwardTesting && (
-        <div className="text-center text-xs text-text-secondary">Loading forward test data...</div>
-      )}
     </div>
   );
 }
 
 function is_approving_text(b: boolean) {
   return b ? 'Approving...' : 'Approve for Live Trading';
-}
-
-function ProgressRow({
-  label,
-  valueText,
-  met,
-  value,
-  max,
-}: {
-  label: string;
-  valueText: string;
-  met: boolean;
-  value: number;
-  max: number;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-text-secondary font-medium flex items-center gap-1.5">
-          {met ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-accent-green" />
-          ) : (
-            <XCircle className="w-3.5 h-3.5 text-text-secondary/60" />
-          )}
-          {label}
-        </span>
-        <span className={`font-mono font-bold ${met ? 'text-accent-green' : 'text-accent-orange'}`}>
-          {valueText}
-        </span>
-      </div>
-      <ProgressBar value={value} max={max} color={met ? 'bg-accent-green' : 'bg-accent-orange'} />
-    </div>
-  );
-}
-
-function DeviationRow({
-  deviation,
-  backtestWR,
-  maxDeviation,
-}: {
-  deviation: number;
-  backtestWR: number;
-  maxDeviation: number;
-}) {
-  const withinThreshold = deviation <= maxDeviation;
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-text-secondary font-medium flex items-center gap-1.5">
-          {withinThreshold ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-accent-green" />
-          ) : (
-            <AlertTriangle className="w-3.5 h-3.5 text-accent-orange" />
-          )}
-          WR deviation
-        </span>
-        <span
-          className={`font-mono font-bold ${withinThreshold ? 'text-accent-green' : 'text-accent-orange'}`}
-        >
-          {(deviation * 100).toFixed(0)}% vs backtest {(backtestWR * 100).toFixed(0)}%
-        </span>
-      </div>
-      <div
-        className={`text-[10px] ${withinThreshold ? 'text-accent-green' : 'text-accent-orange'}`}
-      >
-        {withinThreshold
-          ? `Within ${maxDeviation * 100}% threshold`
-          : `⚠ Exceeds ${maxDeviation * 100}% threshold`}
-      </div>
-    </div>
-  );
 }
 
 function KeyMetric({
@@ -729,39 +615,6 @@ function KeyMetric({
       )}
     </div>
   );
-}
-
-function ChecklistRow({ label }: { met: boolean; label: string }) {
-  return (
-    <div className="flex items-center gap-2 p-3 rounded-lg bg-accent-green/5 border border-accent-green/20">
-      <CheckCircle2 className="w-4 h-4 text-accent-green flex-shrink-0" />
-      <span className="text-sm text-text-primary font-medium">{label}</span>
-    </div>
-  );
-}
-
-/**
- * Pulls profit_factor + r_capture_rate from the stats endpoint so we can
- * show the two extra key-metric cards without a second API surface.
- */
-function useForwardTestStats(strategyId: string): {
-  profit_factor: number | null;
-  r_capture_rate: number | null;
-} {
-  // Re-uses the same query as useForwardTestProgress via React Query's
-  // shared cache — both hooks read with the same query key shape.
-  const { data } = useQuery<StatsResponse, ApiError>({
-    queryKey: ['signals', 'stats', { strategy_id: strategyId, type: 'paper' }],
-    queryFn: () =>
-      get<StatsResponse>('/signals/stats', { strategy_id: strategyId, type: 'paper' }),
-    enabled: !!strategyId,
-  });
-  return data?.summary
-    ? {
-        profit_factor: data.summary.profit_factor ?? null,
-        r_capture_rate: data.summary.r_capture_rate ?? null,
-      }
-    : { profit_factor: null, r_capture_rate: null };
 }
 
 // ─── Status Lifecycle Flow Diagram ────────────────────────────────────────────
@@ -919,6 +772,7 @@ export default function StrategyDetailPage() {
   };
 
   const handleSelectStatus = (status: StrategyStatus) => {
+    transitionMutation.reset();
     setPendingStatus(status);
     setStatusNotes('');
     setConfirmStatusOpen(true);
@@ -1458,6 +1312,9 @@ export default function StrategyDetailPage() {
               />
             </div>
           </div>
+          {transitionMutation.isError && (
+            <p role="alert" className="text-xs text-accent-orange">{transitionMutation.error.message}</p>
+          )}
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setConfirmStatusOpen(false)} className="border-border-default text-text-primary hover:bg-bg-elevated">Cancel</Button>
             <Button onClick={handleConfirmTransition} disabled={transitionMutation.isPending} className="bg-accent-yellow hover:bg-accent-yellow/90 text-bg-base font-bold">

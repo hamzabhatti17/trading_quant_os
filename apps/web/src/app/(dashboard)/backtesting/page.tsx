@@ -6,7 +6,6 @@ import { useSearchParams } from 'next/navigation';
 import { useStrategies } from '@/hooks/use-strategies';
 import { useStrategy } from '@/hooks/use-strategies';
 import { useBacktestJob, startBacktest } from '@/hooks/use-backtest';
-import { useSystemStore } from '@/stores/system.store';
 import { Strategy } from '@quant-os/shared-types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -34,10 +33,11 @@ const initialPanelConfig: PanelConfig = {
   strategyId: '',
   pairs: [],
   timeframe: '1h',
-  startDate: new Date(new Date().getFullYear() - 3, 0, 1).toISOString().slice(0, 10),
+  startDate: new Date(new Date().getFullYear() - 5, 0, 1).toISOString().slice(0, 10),
   endDate: new Date().toISOString().slice(0, 10),
   initialCapital: 10000,
   riskPerTrade: 0.01,
+  market: 'own',
 };
 
 function PairBacktestRow({
@@ -45,26 +45,24 @@ function PairBacktestRow({
   isSelected,
   onSelect,
   onRemove,
+  onUpdate,
 }: {
   result: PairBacktestResult;
   isSelected: boolean;
   onSelect: () => void;
   onRemove: () => void;
+  onUpdate: (jobId: string, patch: Partial<PairBacktestResult>) => void;
 }) {
-  const job = useBacktestJob(
-    result.status === 'complete' || result.status === 'failed' ? result.jobId : null
-  );
-  // For running jobs, prefer the live status from system store (which is updated via socket)
-  const socketProgress = useSystemStore((s) => s.backtestProgress[result.jobId]);
+  const job = useBacktestJob(result.jobId || null);
+  const { jobId, percent, message, status, report, trades, error: jobError } = result;
 
-  const percent = socketProgress?.percent ?? result.percent;
-  const message = socketProgress?.message ?? result.message;
-  const status = job.status ?? result.status;
-
-  // Use the live report if available, otherwise fall back to the cached one
-  const report = job.report ?? result.report;
-  const trades = job.trades ?? result.trades;
-  const jobError = job.error ?? result.error;
+  // Hand the polled job to the page, which owns the results.
+  useEffect(() => {
+    if (!jobId || !job.status) return;
+    if (job.error) onUpdate(jobId, { status: 'failed', error: job.error });
+    else if (job.report) onUpdate(jobId, { status: 'complete', percent: 100, report: job.report, trades: job.trades });
+    else onUpdate(jobId, { percent: job.percent, message: job.message });
+  }, [jobId, job.status, job.percent, job.message, job.report, job.trades, job.error, onUpdate]);
 
   return (
     <div
@@ -115,7 +113,7 @@ function PairBacktestRow({
         <p className="text-[10px] text-text-secondary mt-1 truncate">{message}</p>
       )}
       {status === 'failed' && (
-        <p className="text-[10px] text-accent-orange mt-1 truncate">
+        <p className="text-[10px] text-accent-orange mt-1">
           {jobError || 'Failed'}
         </p>
       )}
@@ -220,8 +218,7 @@ export default function BacktestingLabPage() {
       return;
     }
 
-    // Start one backtest per pair. The engine only supports one pair at a time
-    // so we run them in parallel.
+    // One job per pair; the engine works through them one after another.
     const newResults: PairBacktestResult[] = panelConfig.pairs.map((pair) => ({
       pair,
       jobId: '',
@@ -247,12 +244,9 @@ export default function BacktestingLabPage() {
             pair,
             start_date: panelConfig.startDate,
             end_date: panelConfig.endDate,
-            timeframe: panelConfig.timeframe,
             initial_capital: panelConfig.initialCapital,
             risk_per_trade: panelConfig.riskPerTrade,
-            simulated_spread_pct: 0.0002,
-            simulated_slippage_pct: 0.0001,
-            expiry_candles: 48,
+            market: panelConfig.market === 'own' ? undefined : panelConfig.market,
           });
           setPairResults((prev) =>
             prev.map((r) =>
@@ -277,7 +271,7 @@ export default function BacktestingLabPage() {
 
     if (panelConfig.pairs.length > 1) {
       toast.info('Multi-pair backtest started', {
-        description: `Running ${panelConfig.pairs.length} pairs in parallel.`,
+        description: `${panelConfig.pairs.length} pairs, one after another.`,
       });
     } else {
       toast.success('Backtest started', {
@@ -285,6 +279,10 @@ export default function BacktestingLabPage() {
       });
     }
   }, [panelConfig, selectedStrategy]);
+
+  const handleJobUpdate = useCallback((jobId: string, patch: Partial<PairBacktestResult>) => {
+    setPairResults((prev) => prev.map((r) => (r.jobId === jobId ? { ...r, ...patch } : r)));
+  }, []);
 
   const handleRemovePair = useCallback((pair: string) => {
     setPairResults((prev) => prev.filter((r) => r.pair !== pair));
@@ -394,6 +392,7 @@ export default function BacktestingLabPage() {
                       isSelected={result.pair === selectedPair}
                       onSelect={() => setSelectedPair(result.pair)}
                       onRemove={() => handleRemovePair(result.pair)}
+                      onUpdate={handleJobUpdate}
                     />
                   ))}
                 </div>
@@ -476,12 +475,12 @@ export default function BacktestingLabPage() {
                     ))}
                   {pairResults.some((r) => r.status === 'running' || r.status === 'starting') && (
                     <p className="text-[10px] text-text-secondary italic text-center">
-                      Tip: status updates are pushed live via socket. Detailed results appear here once complete.
+                      Results appear here when the run finishes. Long periods on small timeframes take several minutes.
                     </p>
                   )}
                   {pairResults.every((r) => r.status === 'failed') && (
                     <div className="p-4 rounded-xl border border-accent-orange/30 bg-accent-orange/5 text-center text-sm text-accent-orange">
-                      All backtests failed. Check the engine logs and try again.
+                      No backtest finished. The reason is shown next to each pair above.
                     </div>
                   )}
                 </div>
