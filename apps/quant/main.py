@@ -14,11 +14,11 @@ from apps.quant.scheduler.jobs import (
     initial_backfill_check,
 )
 from apps.quant.scheduler.watchdog import watch_api
-from apps.quant.utils.api_client import get_strategies
 from apps.quant.data.binance_stream import binance_stream
 from apps.quant.data.order_flow_stream import order_flow_stream
 from apps.quant.api.routes import health, backtest, scanner, market_data
 from apps.quant.api.routes.paper_trading import manager as paper_trading_manager
+from apps.quant.engines.forward.auto_start import start_when_api_answers
 
 
 @asynccontextmanager
@@ -48,24 +48,13 @@ async def lifespan(app: FastAPI):
     # Use the route module's singleton so /status and /trades endpoints
     # see the same running traders that the lifespan creates.
     app.state.paper_trader_manager = paper_trading_manager
-    try:
-        strategies = await get_strategies(status_filter=["forward_testing", "active"])
-        if strategies:
-            await paper_trading_manager.start_all(strategies)
-            logger.info(
-                f"Auto-started paper trading: {len(strategies)} strategies"
-            )
-        else:
-            logger.info("No active strategies for paper trading")
-    except Exception as exc:
-        logger.warning(
-            f"Paper trading auto-start failed: {exc} — continuing without it"
-        )
+    auto_start = asyncio.create_task(start_when_api_answers(paper_trading_manager))
 
     logger.info("Quant engine ready")
     yield
 
     watchdog.cancel()
+    auto_start.cancel()
 
     # Shutdown paper traders gracefully
     if (
