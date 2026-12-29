@@ -39,6 +39,8 @@ export const signals = pgTable('signals', {
   ai_exit_analysis: text('ai_exit_analysis'),
   human_notes: text('human_notes'),
   outcome: signalOutcomeEnum('outcome'),
+  // Share of the capital risked, in percent, fixed when the trade was accepted.
+  risk_pct: numeric('risk_pct', { precision: 6, scale: 3 }),
   actual_pnl: numeric('actual_pnl', { precision: 20, scale: 8 }),
   triggered_at: timestamp('triggered_at', { withTimezone: true }).notNull().defaultNow(),
   executed_at: timestamp('executed_at', { withTimezone: true }),

@@ -40,6 +40,8 @@ const envSchema = z.object({
   BULL_BOARD_PASSWORD: z.string().min(1).default('changeme'),
   // Internal service-to-service API key (used by the Python quant engine)
   INTERNAL_API_KEY: z.string().min(32),
+  // Bot that sends the risk alerts; the chat is linked from the Risk page
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
   // Data source credentials (used by the Python quant engine for sync)
   OANDA_API_KEY: z.string().optional(),
 });

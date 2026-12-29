@@ -2,6 +2,7 @@ import { ApiResponse, Strategy, StrategyGate, StrategyHealthMetrics } from '@qua
 import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
+import { actorOf, audit } from '../../services/audit.service';
 import { PromotionGateService } from '../../services/promotion-gate.service';
 
 import {
@@ -206,6 +207,7 @@ export const strategiesRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     const service = createService(request);
     
     const created = await service.create(body);
+    await audit({ kind: 'strategy', actor: actorOf(request), message: `Created ${created.name}`, strategy_id: created.id });
     
     request.log.info(
       { strategyId: created.id, action: 'create_strategy' },
@@ -233,6 +235,7 @@ export const strategiesRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     const service = createService(request);
     
     const updated = await service.update(id, body);
+    await audit({ kind: 'strategy', actor: actorOf(request), message: `Edited ${updated.name} (${Object.keys(body).join(', ')})`, strategy_id: updated.id });
     
     request.log.info(
       { strategyId: updated.id, action: 'update_strategy', isNewVersion: updated.id !== id },
@@ -269,6 +272,7 @@ export const strategiesRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     // Fetch the current strategy first to get the old status
     const current = await service.findById(id);
     const updated = await service.transitionStatus(id, body);
+    await audit({ kind: 'strategy', actor: actorOf(request), message: `${updated.name}: ${current.status} → ${body.new_status}${body.notes ? ` (${body.notes})` : ''}`, strategy_id: id });
     
     // Emit socket event if WS server is initialized on Fastify
     if (request.server.io) {
@@ -342,6 +346,7 @@ export const strategiesRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     const service = createService(request);
     
     await service.softDelete(id);
+    await audit({ kind: 'strategy', actor: actorOf(request), message: 'Deleted the strategy', strategy_id: id });
     
     request.log.info(
       { strategyId: id, action: 'delete_strategy' },

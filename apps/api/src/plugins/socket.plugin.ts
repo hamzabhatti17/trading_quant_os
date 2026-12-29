@@ -48,7 +48,7 @@ function emitSocketEvent<K extends SocketEventName>(
   event: K,
   data: Parameters<ServerToClientEvents[K]>[0]
 ): void {
-  const emit = io.emit as unknown as <EventName extends SocketEventName>(
+  const emit = io.emit.bind(io) as unknown as <EventName extends SocketEventName>(
     event: EventName,
     data: Parameters<ServerToClientEvents[EventName]>[0]
   ) => boolean;

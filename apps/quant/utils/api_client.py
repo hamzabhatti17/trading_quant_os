@@ -7,6 +7,11 @@ from apps.quant.utils.logger import get_logger
 
 logger = get_logger("api_client")
 
+
+class RiskBlocked(Exception):
+    """The API's risk limits refused this trade. Not a failure: do not retry it."""
+
+
 # Module-level token cache for the engine's service account. We login on first
 # use and refresh on 401. The x-internal-key is also sent on every request
 # for endpoints that accept it (e.g. /api/signals/expire-stale).
@@ -145,6 +150,11 @@ async def _request_with_retry(
                         timeout=15.0,
                     )
                     status_code = response.status_code
+
+                if status_code == 409:
+                    body = response.json()
+                    if body.get("error") == "RISK_BLOCKED":
+                        raise RiskBlocked(body.get("message"))
 
                 # Check for 5xx server-side errors to trigger retry behavior
                 if 500 <= response.status_code < 600:

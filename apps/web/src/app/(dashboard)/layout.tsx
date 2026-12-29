@@ -17,6 +17,7 @@ import {
   CandlestickChart,
   Newspaper,
   Settings,
+  ShieldCheck,
 } from 'lucide-react';
 import { useRole } from '@/hooks/use-role';
 import { ApiError, get, post } from '@/lib/api';
@@ -131,6 +132,7 @@ export default function DashboardLayout({
         { name: 'News', href: '/news', icon: Newspaper },
         { name: 'Backtesting', href: '/backtesting', icon: FlaskConical },
         { name: 'Analytics', href: '/analytics', icon: BarChart3 },
+        { name: 'Risk', href: '/risk', icon: ShieldCheck },
         { name: 'Data', href: '/data', icon: Database, orangeDot: hasMissingData },
         { name: 'System', href: '/system', icon: Settings },
         ...(isAdmin ? [{ name: 'User Management', href: '/admin/users', icon: Users } as NavItem] : []),
@@ -148,6 +150,8 @@ export default function DashboardLayout({
         return 'Backtesting';
       case '/analytics':
         return 'Analytics';
+      case '/risk':
+        return 'Risk';
       case '/data':
         return 'Data Coverage';
       case '/system':

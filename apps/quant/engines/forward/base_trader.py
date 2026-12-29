@@ -13,7 +13,7 @@ from apps.quant.engines.forward.paper_trade_state import (
     OpenPaperTrade,
 )
 from apps.quant.engines.costs import resolve_costs
-from apps.quant.utils.api_client import post_signal, record_outcome
+from apps.quant.utils.api_client import RiskBlocked, post_signal, record_outcome
 from apps.quant.strategies.rule_evaluator import evaluate_rules, SignalCandidate
 from apps.quant.strategies.rules_schema import StrategyRulesJSON
 from apps.quant.config.pairs import PAIRS
@@ -215,6 +215,9 @@ class BasePaperTrader(ABC):
             if not signal_id:
                 logger.error(f"post_signal returned no ID for {pair}")
                 return False
+        except RiskBlocked as e:
+            logger.info(f"Paper trade not opened: {e}")
+            return False
         except Exception as e:
             logger.error(f"Failed to post signal for {pair}: {e}")
             return False
