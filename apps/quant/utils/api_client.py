@@ -242,6 +242,7 @@ async def get_strategy(strategy_id: str) -> Dict[str, Any]:
 async def get_strategies(
     status_filter: Optional[List[str]] = None,
     active_only: bool = True,
+    raise_on_error: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Fetch all strategies, with optional status constraint filtering.
@@ -261,7 +262,8 @@ async def get_strategies(
     -------
     list[dict]
         The list of strategies extracted from the API response envelope.
-        Returns an empty list on any error or empty result.
+        Returns an empty list on any error or empty result, unless
+        ``raise_on_error`` is set for callers that must tell the two apart.
     """
     params: Dict[str, Any] = {}
 
@@ -275,6 +277,8 @@ async def get_strategies(
     try:
         response = await _request_with_retry("GET", "/api/strategies", params=params)
     except Exception as exc:
+        if raise_on_error:
+            raise
         logger.warning(f"Could not fetch strategies from API: {exc}")
         return []
 

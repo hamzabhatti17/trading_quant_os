@@ -13,6 +13,7 @@ from unittest import mock
 
 import httpx
 
+from apps.quant.engines.forward import auto_start
 from apps.quant.scheduler import watchdog
 from apps.quant.utils import api_client
 
@@ -58,6 +59,31 @@ class WatchdogTest(unittest.IsolatedAsyncioTestCase):
                 await watch.check()
                 sent.append(tell.await_count)
         self.assertEqual(sent, [0, 0, 0, 0, 0, 0, 1, 1, 2, 2])
+
+
+class AutoStartTest(unittest.IsolatedAsyncioTestCase):
+    async def run_with(self, answers, running=False):
+        manager = mock.Mock(start_all=mock.AsyncMock())
+        manager.get_status.return_value = {"running": running}
+        request = mock.AsyncMock(side_effect=answers)
+        with (
+            mock.patch.object(api_client, "_request_with_retry", request),
+            mock.patch.object(auto_start, "RETRY_SECONDS", 0),
+        ):
+            await auto_start.start_when_api_answers(manager)
+        return manager.start_all, request.await_count
+
+    async def test_waits_for_the_api(self):
+        up = {"data": {"items": [{"id": "1"}]}}
+        start_all, asked = await self.run_with([httpx.ConnectError("down"), httpx.ConnectError("down"), up])
+        self.assertEqual(asked, 3)
+        start_all.assert_awaited_once_with([{"id": "1"}])
+
+    async def test_no_second_trader_and_none_without_strategies(self):
+        for answer, running in (([{"id": "1"}], True), ([], False)):
+            start_all, asked = await self.run_with([{"data": {"items": answer}}], running)
+            start_all.assert_not_awaited()
+            self.assertEqual(asked, 1)
 
 
 if __name__ == "__main__":
