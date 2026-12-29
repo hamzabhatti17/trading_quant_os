@@ -28,6 +28,7 @@ import { config } from '../../config';
 import { db } from '../../db/client';
 import { assetClassEnum, marketData, signalExitAnalysis, signals, signalStatusEnum, signalTypeEnum, strategies } from '../../db/schema';
 import { audit } from '../../services/audit.service';
+import { executor } from '../../services/exchange/executor';
 import { NotificationService } from '../../services/notification.service';
 import { lockGate, RiskService } from '../../services/risk/risk.service';
 import { Candidate } from '../../services/risk/risk-math';
@@ -446,6 +447,7 @@ export class SignalsService {
         signal_id: mapped.id, detail: { ...decision },
       });
       telegram.alert(`🎯 ${message}`);
+      if (book === 'paper') executor.wake();
     }
 
     // Track created signal metric

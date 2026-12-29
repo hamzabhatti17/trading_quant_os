@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/auth.store';
-import { post } from '@/lib/api';
+import { ApiError, post } from '@/lib/api';
 import { UserRole } from '@quant-os/shared-types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +28,8 @@ export default function LoginPage() {
   const { setAuth } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  /** null until the server asks for a code. */
+  const [code, setCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -42,6 +44,7 @@ export default function LoginPage() {
       const data = await post<LoginResponse>('/auth/login', {
         email: email.trim(),
         password,
+        ...(code !== null && { code: code.trim() }),
       });
 
       setAuth(
@@ -57,6 +60,10 @@ export default function LoginPage() {
       toast.success('Welcome back!', { description: `Logged in as ${data.user.name}` });
       router.replace('/');
     } catch (err: any) {
+      if (err instanceof ApiError && err.code === 'TOTP_REQUIRED') {
+        setCode('');
+        return;
+      }
       toast.error('Authentication Failed', {
         description: err.message || 'Invalid email or password. Please try again.',
       });
@@ -119,6 +126,24 @@ export default function LoginPage() {
                 required
               />
             </div>
+            {code !== null && (
+              <div className="space-y-1.5">
+                <Label htmlFor="code" className="text-xs font-semibold text-text-secondary">
+                  Code from your authenticator app
+                </Label>
+                <Input
+                  id="code"
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  disabled={isLoading}
+                  className="bg-bg-elevated border-border-default text-text-primary focus-visible:ring-accent-blue"
+                />
+              </div>
+            )}
             <Button
               type="submit"
               disabled={isLoading}

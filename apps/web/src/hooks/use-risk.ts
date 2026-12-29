@@ -37,11 +37,11 @@ export function useRiskAction<V, T = null>(run: (input: V) => Promise<T>, done?:
 
 export const riskApi = {
   halt: (reason: string) => post<null>('/risk/halt', { reason }),
-  resume: (reason: string) => post<null>('/risk/resume', { reason, confirm: 'RESUME' }),
-  pause: (x: { id: string; paused: boolean; reason: string }) =>
-    post<null>(`/risk/strategies/${x.id}/pause`, { paused: x.paused, reason: x.reason }),
-  setLimits: (limits: RiskLimits) =>
-    apiRequest<null>('/risk/limits', { method: 'PUT', body: JSON.stringify(limits) }),
+  resume: (x: { reason: string; code: string }) => post<null>('/risk/resume', { ...x, confirm: 'RESUME' }),
+  pause: ({ id, ...body }: { id: string; paused: boolean; reason: string; code: string }) =>
+    post<null>(`/risk/strategies/${id}/pause`, body),
+  setLimits: ({ limits, code }: { limits: RiskLimits; code: string }) =>
+    apiRequest<null>('/risk/limits', { method: 'PUT', body: JSON.stringify({ ...limits, code }) }),
   telegramLink: () => post<{ url: string }>('/risk/telegram/link'),
   telegramConfirm: () => post<{ chat_name: string }>('/risk/telegram/confirm'),
   telegramTest: () => post<null>('/risk/telegram/test'),

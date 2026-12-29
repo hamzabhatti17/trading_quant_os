@@ -3,6 +3,7 @@ import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
 import { actorOf, audit, listAudit } from '../../services/audit.service';
+import { twoFactor } from '../../services/auth/two-factor.service';
 import { RiskLimitsBody, RiskService } from '../../services/risk/risk.service';
 import { telegram } from '../../services/telegram.service';
 import { AppError } from '../../utils/typed-errors';
@@ -11,9 +12,11 @@ const Book = z.object({ book: z.enum(['paper', 'live']).default('paper') });
 const Reason = z.object({ reason: z.string().trim().min(3).max(300) });
 const Resume = z.object({ confirm: z.literal('RESUME'), reason: z.string().trim().min(3).max(300) });
 const Pause = Reason.extend({ paused: z.boolean() });
+/** One-time code, asked for when the user has two-step login on. */
+const Code = z.object({ code: z.string().optional() });
 const Id = z.object({ id: z.string().uuid() });
 const AuditQuery = z.object({
-  kind: z.enum(['signal', 'decision', 'setting', 'kill_switch', 'strategy', 'alert']).optional(),
+  kind: z.enum(['signal', 'decision', 'setting', 'kill_switch', 'strategy', 'alert', 'order']).optional(),
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
@@ -33,6 +36,7 @@ export const riskRoutes: FastifyPluginAsync = async (app: FastifyInstance): Prom
     ok(await listAudit(AuditQuery.parse(request.query)), request.id));
 
   app.put('/limits', admin, async (request) => {
+    await twoFactor.requireIfEnabled(request.user!.id, Code.parse(request.body).code);
     await risk.setLimits(RiskLimitsBody.parse(request.body), actorOf(request));
     return ok(null, request.id);
   });
@@ -43,12 +47,15 @@ export const riskRoutes: FastifyPluginAsync = async (app: FastifyInstance): Prom
     return ok(null, request.id);
   });
   app.post('/resume', admin, async (request) => {
-    await risk.resume(Resume.parse(request.body).reason, actorOf(request));
+    const { reason } = Resume.parse(request.body);
+    await twoFactor.requireIfEnabled(request.user!.id, Code.parse(request.body).code);
+    await risk.resume(reason, actorOf(request));
     return ok(null, request.id);
   });
   app.post('/strategies/:id/pause', editor, async (request) => {
     const { paused, reason } = Pause.parse(request.body);
     if (!paused && request.user?.role !== 'admin') throw AppError.conflict('Only an admin can resume a strategy');
+    if (!paused) await twoFactor.requireIfEnabled(request.user!.id, Code.parse(request.body).code);
     await risk.setStrategyPaused(Id.parse(request.params).id, paused, reason, actorOf(request));
     return ok(null, request.id);
   });

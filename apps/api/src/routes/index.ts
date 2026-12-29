@@ -5,6 +5,7 @@ import { aiRoutes } from './ai/ai.routes';
 import { backtestResultsRoutes } from './backtest/backtest-results.routes';
 import { backtestRoutes } from './backtest/backtest.routes';
 import { chartsRoutes } from './charts/charts.routes';
+import { exchangeRoutes } from './exchange/exchange.routes';
 import { newsRoutes } from './news/news.routes';
 import { devicesRoutes } from './devices/devices.routes';
 import { healthRoutes } from './health.routes';
@@ -27,6 +28,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   // Authenticated system endpoints (/system/health, /system/queues, /system/logs)
   await app.register(systemRoutes);
 
+  await app.register(exchangeRoutes, { prefix: '/exchange' });
   await app.register(strategiesRoutes, { prefix: '/strategies' });
   await app.register(signalsRoutes, { prefix: '/signals' });
   await app.register(backtestRoutes, { prefix: '/backtest' });
