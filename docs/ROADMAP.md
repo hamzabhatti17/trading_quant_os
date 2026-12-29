@@ -1,7 +1,7 @@
 # Quant OS roadmap
 
 Source: `quant-os-must-have-features.md`, checked against the code and the live server on 2026-12-28.
-Focus: crypto, BTCUSDT first. Nothing places real orders until Phase 6.
+Focus: crypto, BTCUSDT first. Nothing places real-money orders.
 
 ## What is actually wrong today
 
@@ -136,10 +136,30 @@ Built. How it works:
 - Telegram needs `TELEGRAM_BOT_TOKEN` in `.env`, then "Connect Telegram" on the Risk page. The API watches the engine and
   the engine watches the API; nothing here can report the whole server being down.
 
-## Phase 6: Real orders (separate decision)
+## Phase 6: Orders on the Binance testnet
 
-Only after a strategy has held up in paper trading: one exchange adapter on its testnet first, order state machine,
-unique order IDs, stop/target attached on fill, reconciliation loop, encrypted trade-only keys, 2FA and roles.
+Paper trades of chosen strategies are repeated on the Binance futures testnet (play money), to measure what paper
+trading cannot: rejected orders, partial fills, slippage, lost answers. The address is a constant in
+`binance-testnet.ts`; there is no setting for real money.
+
+- Entry: limit order that fills at once or is cancelled, no worse than the allowed entry drift. Size comes from the
+  worst price it may fill at. Isolated margin, leverage at most 5 and low enough to keep liquidation beyond the stop.
+- The row is written before the order is sent and the order id comes from the signal, so a restart or a lost answer
+  never sends an order twice: the exchange is asked what happened.
+- Stop and target live on the exchange. If the stop is not confirmed within 20 seconds the position is closed.
+- Every 5 seconds the open trades are compared with the exchange. A position Quant OS did not open, or one of the
+  wrong size, stops new orders until an admin allows them again. It is never closed automatically.
+- Connecting keys, turning orders on and clearing such a stop need an admin with two-step login. "Close everything"
+  needs an editor and turns the kill switch on.
+- Keys and two-step login secrets are encrypted with `SECRETS_KEY` (`openssl rand -hex 32`). Losing it means
+  connecting the exchange and setting up two-step login again.
+- Lost authenticator: `update users set totp_enabled = false, totp_secret_enc = null where email = '...'`.
+
+## Real money (separate decision)
+
+Only after a strategy has held up in paper trading and on the testnet. Still missing for it: a real-money adapter with
+trade-only keys locked to the server's address, order updates by stream instead of every 5 seconds, and a stop that
+works when this server is down for long (the exchange's own stop covers open trades, nothing covers the rest).
 
 ## Left out for now
 

@@ -5,35 +5,17 @@ import { AlertTriangle, CheckCircle2, Loader2, Octagon, Send, ShieldCheck } from
 import dynamic from 'next/dynamic';
 import React, { useState } from 'react';
 
+import { CodeInput, MAIN, money, Panel, PLAIN, price, ReasonDialog, when } from '@/components/risk/parts';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useTwoFactor } from '@/hooks/use-exchange';
 import { riskApi, useAudit, useRisk, useRiskAction } from '@/hooks/use-risk';
 import { useRole } from '@/hooks/use-role';
 import { cn } from '@/lib/utils';
 
 const EquityCharts = dynamic(() => import('@/components/risk/EquityCharts'), { ssr: false });
 
-const MAIN = 'bg-accent-blue font-semibold text-bg-base hover:bg-accent-blue/90';
-const PLAIN = 'border border-border-default bg-bg-elevated text-text-primary hover:bg-border-default';
-
-const money = (n: number, sign = false) =>
-  `${n < 0 ? '−' : sign && n > 0 ? '+' : ''}$${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-const price = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 6 });
-const when = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 const tone = (n: number) => (n > 0 ? 'text-accent-green' : n < 0 ? 'text-accent-orange' : 'text-text-primary');
-
-function Panel({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="rounded-xl border border-border-default bg-bg-surface p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-text-primary">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /** How much of a limit is used. */
 function Usage({ label, value, limit, text }: { label: string; value: number; limit: number; text: string }) {
@@ -60,46 +42,6 @@ function Usage({ label, value, limit, text }: { label: string; value: number; li
   );
 }
 
-/** Asks for a reason, and for a typed word when trading would start again. */
-function ReasonDialog({ title, text, word, button, onClose, onSubmit, pending }: {
-  title: string; text: string; word?: string; button: string; pending: boolean;
-  onClose: () => void; onSubmit: (reason: string) => void;
-}) {
-  const [reason, setReason] = useState('');
-  const [typed, setTyped] = useState('');
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="border-border-default bg-bg-surface text-text-primary sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="text-text-secondary">{text}</DialogDescription>
-        </DialogHeader>
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSubmit(reason.trim());
-          }}
-        >
-          <label className="block text-xs text-text-secondary">
-            Reason
-            <Input autoFocus className="mt-1" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-          </label>
-          {word && (
-            <label className="block text-xs text-text-secondary">
-              Type {word} to confirm
-              <Input className="mt-1" value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
-            </label>
-          )}
-          <Button type="submit" className={MAIN} disabled={pending || reason.trim().length < 3 || (!!word && typed !== word)}>
-            {button}
-          </Button>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 const FIELDS: Array<{ key: Exclude<keyof RiskLimits, 'news_blackout'>; label: string; unit: string; help: string }> = [
   { key: 'capital', label: 'Capital', unit: '$', help: 'Position sizes and profit are worked out from this' },
   { key: 'risk_per_trade_pct', label: 'Risk per trade', unit: '%', help: 'Lost when the stop is hit' },
@@ -118,6 +60,8 @@ const FIELDS: Array<{ key: Exclude<keyof RiskLimits, 'news_blackout'>; label: st
 function LimitsForm({ limits, canEdit }: { limits: RiskLimits; canEdit: boolean }) {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [news, setNews] = useState<boolean | null>(null);
+  const [code, setCode] = useState('');
+  const askCode = !!useTwoFactor().data?.enabled;
   const save = useRiskAction(riskApi.setLimits, 'Limits saved');
   const changed = Object.keys(draft).length > 0 || news !== null;
 
@@ -127,10 +71,11 @@ function LimitsForm({ limits, canEdit }: { limits: RiskLimits; canEdit: boolean 
         e.preventDefault();
         const next = { ...limits, news_blackout: news ?? limits.news_blackout };
         for (const [key, value] of Object.entries(draft)) Object.assign(next, { [key]: Number(value) });
-        save.mutate(next, {
+        save.mutate({ limits: next, code }, {
           onSuccess: () => {
             setDraft({});
             setNews(null);
+            setCode('');
           },
         });
       }}
@@ -155,6 +100,7 @@ function LimitsForm({ limits, canEdit }: { limits: RiskLimits; canEdit: boolean 
         />
         No new trades around high-impact news
       </label>
+      {canEdit && askCode && changed && <div className="mt-4"><CodeInput value={code} onChange={setCode} /></div>}
       {canEdit && <Button type="submit" className={cn('mt-4', MAIN)} disabled={!changed || save.isPending}>Save limits</Button>}
     </form>
   );
@@ -213,6 +159,7 @@ const KINDS: Array<{ key: AuditKind | 'all'; label: string }> = [
   { key: 'kill_switch', label: 'Kill switch' },
   { key: 'strategy', label: 'Strategies' },
   { key: 'alert', label: 'Alerts' },
+  { key: 'order', label: 'Testnet orders' },
 ];
 
 function AuditLog() {
@@ -249,6 +196,7 @@ export default function RiskPage() {
   const [dialog, setDialog] = useState<'halt' | 'resume' | { id: string; name: string; paused: boolean } | null>(null);
   const { isAdmin, isEditor } = useRole();
   const { data, error } = useRisk(book);
+  const askCode = !!useTwoFactor().data?.enabled;
   const close = { onSuccess: () => setDialog(null) };
   const halt = useRiskAction(riskApi.halt, 'Kill switch is on');
   const resume = useRiskAction(riskApi.resume, 'Trading may resume');
@@ -418,15 +366,15 @@ export default function RiskPage() {
           text="No strategy can open a trade until an admin resumes trading." onSubmit={(r) => halt.mutate(r, close)} />
       )}
       {dialog === 'resume' && (
-        <ReasonDialog title="Resume trading" word="RESUME" button="Resume trading" pending={resume.isPending} onClose={() => setDialog(null)}
-          text="The weekly loss and the drawdown are counted from now on. The daily limit stays." onSubmit={(r) => resume.mutate(r, close)} />
+        <ReasonDialog title="Resume trading" word="RESUME" askCode={askCode} button="Resume trading" pending={resume.isPending} onClose={() => setDialog(null)}
+          text="The weekly loss and the drawdown are counted from now on. The daily limit stays." onSubmit={(reason, code) => resume.mutate({ reason, code }, close)} />
       )}
       {dialog !== null && typeof dialog === 'object' && (
         <ReasonDialog
           title={`${dialog.paused ? 'Resume' : 'Pause'} ${dialog.name}`} button={dialog.paused ? 'Resume' : 'Pause'}
           text={dialog.paused ? 'It may open trades again. Its losses in a row start from zero.' : 'It opens no new trades. An open paper trade keeps its stop and target.'}
-          pending={pause.isPending} onClose={() => setDialog(null)}
-          onSubmit={(reason) => pause.mutate({ id: dialog.id, paused: !dialog.paused, reason }, close)}
+          pending={pause.isPending} askCode={dialog.paused && askCode} onClose={() => setDialog(null)}
+          onSubmit={(reason, code) => pause.mutate({ id: dialog.id, paused: !dialog.paused, reason, code }, close)}
         />
       )}
     </div>

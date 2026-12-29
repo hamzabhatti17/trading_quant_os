@@ -18,6 +18,7 @@ import {
   Newspaper,
   Settings,
   ShieldCheck,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { useRole } from '@/hooks/use-role';
 import { ApiError, get, post } from '@/lib/api';
@@ -133,6 +134,7 @@ export default function DashboardLayout({
         { name: 'Backtesting', href: '/backtesting', icon: FlaskConical },
         { name: 'Analytics', href: '/analytics', icon: BarChart3 },
         { name: 'Risk', href: '/risk', icon: ShieldCheck },
+        { name: 'Testnet orders', href: '/orders', icon: ArrowLeftRight },
         { name: 'Data', href: '/data', icon: Database, orangeDot: hasMissingData },
         { name: 'System', href: '/system', icon: Settings },
         ...(isAdmin ? [{ name: 'User Management', href: '/admin/users', icon: Users } as NavItem] : []),
@@ -152,6 +154,8 @@ export default function DashboardLayout({
         return 'Analytics';
       case '/risk':
         return 'Risk';
+      case '/orders':
+        return 'Testnet orders';
       case '/data':
         return 'Data Coverage';
       case '/system':

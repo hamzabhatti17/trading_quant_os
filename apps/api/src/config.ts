@@ -42,6 +42,9 @@ const envSchema = z.object({
   INTERNAL_API_KEY: z.string().min(32),
   // Bot that sends the risk alerts; the chat is linked from the Risk page
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  // Encrypts the exchange keys and two-step login secrets in the database.
+  // Changing it makes both unreadable: keys and two-step login have to be set up again.
+  SECRETS_KEY: z.string().min(32).optional().or(z.literal('').transform(() => undefined)),
   // Data source credentials (used by the Python quant engine for sync)
   OANDA_API_KEY: z.string().optional(),
 });

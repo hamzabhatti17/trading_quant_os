@@ -7,6 +7,8 @@ import { db } from '../../db/client';
 import { userSessions, users } from '../../db/schema';
 import { AppError, ErrorCode } from '../../utils/typed-errors';
 
+import { twoFactor } from './two-factor.service';
+
 export interface AuthTokens {
   access_token: string;
   refresh_token: string;
@@ -76,7 +78,8 @@ export class AuthService {
     email: string,
     password: string,
     ip?: string,
-    userAgent?: string
+    userAgent?: string,
+    code?: string
   ): Promise<AuthTokens> {
     // 1. Fetch user by email
     const [user] = await db
@@ -103,6 +106,9 @@ export class AuthService {
         401
       );
     }
+
+    // Only after the password was right, so a guesser does not learn who has it on.
+    await twoFactor.requireIfEnabled(user.id, code);
 
     // 4. Update last_login_at
     await db

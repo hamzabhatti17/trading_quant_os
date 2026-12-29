@@ -57,6 +57,13 @@
       "when": 1798500286483,
       "tag": "0007_risk_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798505116346,
+      "tag": "0008_testnet_orders",
+      "breakpoints": true
     }
   ]
 }

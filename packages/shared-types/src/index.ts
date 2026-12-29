@@ -8,3 +8,4 @@ export * from './socket.types';
 export * from './auth.types';
 export * from './gate.types';
 export * from './risk.types';
+export * from './exchange.types';

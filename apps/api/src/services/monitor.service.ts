@@ -7,6 +7,7 @@ import { logger } from '../utils/logger';
 import { engineFetch } from '../utils/quant-engine';
 
 import { audit } from './audit.service';
+import { executor } from './exchange/executor';
 import { RiskService } from './risk/risk.service';
 import { telegram } from './telegram.service';
 
@@ -63,6 +64,8 @@ async function readEngine(): Promise<EngineStatus['status'] | null> {
 }
 
 async function checkServices(): Promise<void> {
+  await report('Binance testnet', executor.health());
+
   const engine = await readEngine();
   await report('Quant engine', engine ? null : 'not answering');
   if (!engine) return; // the parts below live inside it
@@ -110,9 +113,11 @@ export async function tick(): Promise<void> {
 
 export function startMonitor(): void {
   timer ??= setInterval(() => void tick(), EVERY_MS);
+  executor.start();
 }
 
 export function stopMonitor(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  executor.stop();
 }

@@ -4,7 +4,9 @@ import { z } from 'zod';
 
 import { config } from '../../config';
 import { users } from '../../db/schema';
+import { audit, actorOf } from '../../services/audit.service';
 import { authService } from '../../services/auth/auth.service';
+import { twoFactor } from '../../services/auth/two-factor.service';
 import { AppError, ErrorCode } from '../../utils/typed-errors';
 
 // ─── Validation schemas ──────────────────────────────────────────────────────
@@ -12,7 +14,9 @@ import { AppError, ErrorCode } from '../../utils/typed-errors';
 const LoginBody = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  code: z.string().optional(),
 });
+const CodeBody = z.object({ code: z.string() });
 
 const RegisterBody = z.object({
   name: z.string().min(1),
@@ -76,13 +80,14 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance): Prom
     // Tighter than the global limit: this is where passwords get guessed.
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
   }, async (request, reply) => {
-    const { email, password } = LoginBody.parse(request.body);
+    const { email, password, code } = LoginBody.parse(request.body);
 
     const tokens = await authService.login(
       email,
       password,
       request.ip,
-      request.headers['user-agent']
+      request.headers['user-agent'],
+      code
     );
 
     setRefreshCookie(reply, tokens.refresh_token);
@@ -155,6 +160,23 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance): Prom
     clearRefreshCookie(reply);
 
     return { success: true, requestId: request.id };
+  });
+
+  // ── Two-step login ─────────────────────────────────────────────────────────
+  const signedIn = { preHandler: [app.authenticate] };
+  app.get('/2fa', signedIn, async (request) =>
+    ({ success: true, data: await twoFactor.state(request.user!.id), requestId: request.id }));
+  app.post('/2fa/setup', signedIn, async (request) =>
+    ({ success: true, data: await twoFactor.setup(request.user!.id), requestId: request.id }));
+  app.post('/2fa/enable', signedIn, async (request) => {
+    await twoFactor.enable(request.user!.id, CodeBody.parse(request.body).code);
+    await audit({ kind: 'setting', actor: actorOf(request), message: 'Two-step login turned on' });
+    return { success: true, data: null, requestId: request.id };
+  });
+  app.post('/2fa/disable', signedIn, async (request) => {
+    await twoFactor.disable(request.user!.id, CodeBody.parse(request.body).code);
+    await audit({ kind: 'setting', actor: actorOf(request), message: 'Two-step login turned off' });
+    return { success: true, data: null, requestId: request.id };
   });
 
   // ── GET /me ────────────────────────────────────────────────────────────────

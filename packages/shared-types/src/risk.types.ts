@@ -93,7 +93,7 @@ export interface RiskOverview {
   telegram: { configured: boolean; linked: boolean; chat_name: string | null };
 }
 
-export type AuditKind = 'signal' | 'decision' | 'setting' | 'kill_switch' | 'strategy' | 'alert';
+export type AuditKind = 'signal' | 'decision' | 'setting' | 'kill_switch' | 'strategy' | 'alert' | 'order';
 
 export interface AuditEntry {
   id: number;

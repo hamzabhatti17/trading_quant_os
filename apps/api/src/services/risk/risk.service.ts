@@ -185,6 +185,10 @@ export class RiskService {
     });
   }
 
+  async limits(): Promise<RiskLimits> {
+    return limitsOf(await this.state());
+  }
+
   async riskPerTrade(): Promise<number> {
     return limitsOf(await this.state()).risk_per_trade_pct;
   }
