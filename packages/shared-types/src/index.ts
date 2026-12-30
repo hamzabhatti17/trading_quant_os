@@ -9,3 +9,4 @@ export * from './auth.types';
 export * from './gate.types';
 export * from './risk.types';
 export * from './exchange.types';
+export * from './portfolio.types';

@@ -31,7 +31,7 @@ def simulate(
 ) -> Result:
     """
     The weights of row t are filled at ``market.fill`` of row t and held until the fill of row t+1.
-    Orders under *min_order* on *CAPITAL* are left out, except to close or turn a position.
+    Orders under *min_order* on *CAPITAL* are left out, except to close a position.
     """
     wanted = targets.shift(late_days).fillna(0).values
     fill = market.fill.values
@@ -43,7 +43,7 @@ def simulate(
     totals = np.zeros(5)
     for day in range(first, len(wanted) - 1):
         goal = np.where(np.isnan(fill[day]), 0.0, wanted[day])
-        small = (np.abs(goal - held) * CAPITAL < min_order) & (goal * held > 0)
+        small = (np.abs(goal - held) * CAPITAL < min_order) & (goal != 0)
         goal = np.where(small & ~np.isnan(fill[day]), held, goal)
         traded = np.abs(goal - held)
 

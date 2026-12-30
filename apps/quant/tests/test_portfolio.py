@@ -79,6 +79,13 @@ class Engine(unittest.TestCase):
         self.assertAlmostEqual(simulate(market, targets, "2024-01-01", cost=0, late_days=1).returns.sum(), 0.0)
 
 
+    def test_small_orders_are_left_out_except_to_close(self):
+        market = make(np.full((4, 1), 50.0))
+        targets = same(market, 0.0)
+        targets.iloc[0], targets.iloc[1] = 0.004, 0.006
+        self.assertAlmostEqual(simulate(market, targets, "2024-01-01", cost=0.001).returns.sum(), -0.006 * 0.001 * 2, places=7)
+
+
 class Signals(unittest.TestCase):
     def test_the_future_does_not_change_past_weights(self):
         market = noise()

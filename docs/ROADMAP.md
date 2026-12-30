@@ -155,6 +155,10 @@ trading cannot: rejected orders, partial fills, slippage, lost answers. The addr
   connecting the exchange and setting up two-step login again.
 - Lost authenticator: `update users set totp_enabled = false, totp_secret_enc = null where email = '...'`.
 
+## Quant portfolio
+
+Many coins at once, sized by risk: rules, backtest, gates and paper trading are in [QUANT_PORTFOLIO.md](QUANT_PORTFOLIO.md).
+
 ## Real money (separate decision)
 
 Only after a strategy has held up in paper trading and on the testnet. Still missing for it: a real-money adapter with

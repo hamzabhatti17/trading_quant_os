@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI):
 
     # Start scheduler
     scheduler.start()
-    logger.info("Scheduler started with 5 jobs")
+    logger.info("Scheduler started with 6 jobs")
 
     # One-shot: warn if any pair/tf has < 100 candles (non-blocking)
     asyncio.create_task(initial_backfill_check())

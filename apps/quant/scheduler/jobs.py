@@ -15,6 +15,7 @@ from apps.quant.utils.api_client import (
     post_insights_generate,
 )
 from apps.quant.engines.forward.trader_manager import PaperTraderManager
+from apps.quant.portfolio.paper import portfolio_paper_job
 
 logger = get_logger("scheduler_jobs")
 
@@ -299,6 +300,7 @@ def create_scheduler() -> AsyncIOScheduler:
       3. health_recalc_job    — daily 02:00 UTC
       4. data_sync_job        — daily 01:00 UTC (sync_all, last ~18 days)
       5. insights_generation_job — every Sunday 03:00 UTC
+      6. portfolio_paper_job  — every 10 min; trades once a day after 01:00 UTC
     """
     scheduler = AsyncIOScheduler(timezone='UTC')
     
@@ -344,6 +346,15 @@ def create_scheduler() -> AsyncIOScheduler:
         trigger=CronTrigger(day_of_week='sun', hour=3, minute=0, timezone='UTC'),
         id="insights_generation_job",
         name="AI Insights Generation Job",
+        replace_existing=True
+    )
+
+    # 6. portfolio_paper_job — does nothing when today is already done
+    scheduler.add_job(
+        portfolio_paper_job,
+        trigger=CronTrigger(minute='1-59/10', timezone='UTC'),
+        id="portfolio_paper_job",
+        name="Quant Portfolio Paper Trading",
         replace_existing=True
     )
     

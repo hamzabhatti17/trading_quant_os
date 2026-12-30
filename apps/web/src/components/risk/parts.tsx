@@ -9,14 +9,17 @@ import { Input } from '@/components/ui/input';
 export const MAIN = 'bg-accent-blue font-semibold text-bg-base hover:bg-accent-blue/90';
 export const PLAIN = 'border border-border-default bg-bg-elevated text-text-primary hover:bg-border-default';
 
-export const money = (n: number, sign = false) =>
-  `${n < 0 ? '−' : sign && n > 0 ? '+' : ''}$${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+export const money = (n: number, sign = false) => {
+  const cents = Math.round(n * 100);
+  const digits = cents % 100 === 0 ? 0 : 2;
+  return `${cents < 0 ? '−' : sign && cents > 0 ? '+' : ''}$${Math.abs(cents / 100).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+};
 export const price = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 6 });
 export const when = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
 export function Panel({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-border-default bg-bg-surface p-5">
+    <section className="min-w-0 rounded-xl border border-border-default bg-bg-surface p-5">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-text-primary">{title}</h2>
         {action}

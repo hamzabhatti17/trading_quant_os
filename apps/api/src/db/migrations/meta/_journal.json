@@ -64,6 +64,13 @@
       "when": 1798505116346,
       "tag": "0008_testnet_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798591725385,
+      "tag": "0009_portfolio_days",
+      "breakpoints": true
     }
   ]
 }
