@@ -137,7 +137,8 @@ The CI pipeline runs a weekly backup script validation every Sunday at 02:00 UTC
 
 Prometheus + Grafana + Loki are included in the Docker Compose stack.
 
-- Grafana: `http://<host>/monitoring/`
+- Grafana listens on the server only, at `127.0.0.1:3005`. Run `ssh -L 3005:127.0.0.1:3005 <user>@<host>`, then open `http://localhost:3005/monitoring/`
+- Behind the bundled Nginx config it is also at `http://<host>/monitoring/`
 - Default password: set `GRAFANA_PASSWORD` in `.env`
 
 ## Environment Variables
