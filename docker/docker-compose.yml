@@ -50,7 +50,9 @@ services:
     image: grafana/grafana:10.3.0
     restart: unless-stopped
     ports:
-      - "3001:3000"
+      # Host port 3001 is taken by another app on the server. Bound to localhost
+      # because Docker-published ports bypass the host firewall.
+      - "127.0.0.1:3005:3000"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
       GF_INSTALL_PLUGINS: grafana-clock-panel
