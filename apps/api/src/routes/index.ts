@@ -15,6 +15,7 @@ import { signalsRoutes } from './signals/signals.routes';
 import { strategiesRoutes } from './strategies/strategies.routes';
 import { adminUsersRoutes } from './admin/users.routes';
 import { paperTradingRoutes } from './paper-trading/paper-trading.routes';
+import { portfolioRoutes } from './portfolio/portfolio.routes';
 import { riskRoutes } from './risk/risk.routes';
 import { systemRoutes } from './system.routes';
 
@@ -42,6 +43,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(adminUsersRoutes, { prefix: '/admin/users' });
   // Risk limits, kill switch, positions, audit log and Telegram alerts
   await app.register(riskRoutes, { prefix: '/risk' });
+  // Paper trading of the quant portfolio, read only
+  await app.register(portfolioRoutes, { prefix: '/portfolio' });
   // Paper trading control proxy (forwards to Python quant engine)
   await app.register(paperTradingRoutes, { prefix: '/paper-trading' });
   // Market data proxy (sync, status, coverage, ohlcv)

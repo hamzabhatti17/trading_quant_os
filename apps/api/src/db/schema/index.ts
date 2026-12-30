@@ -49,3 +49,4 @@ export type NewUserSession = typeof userSessions.$inferInsert;
 // AI Insights — re-exported from ai-insights.ts for convenience
 export { aiInsights, pushDevices, aiStrategyDrafts, users, userSessions };
 export * from './exchange';
+export * from './portfolio-days';

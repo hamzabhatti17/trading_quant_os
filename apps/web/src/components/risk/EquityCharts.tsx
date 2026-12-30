@@ -26,12 +26,12 @@ function Tip({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ 
 const axis = { stroke: GRID, tick: { fill: INK, fontSize: 11 }, tickLine: false };
 const margin = { top: 8, right: 8, left: 0, bottom: 0 };
 
-/** Equity and the fall from its peak, one above the other on the same trades. */
-export default function EquityCharts({ curve }: { curve: EquityPoint[] }) {
+/** Equity and the fall from its peak, one above the other on the same times. */
+export default function EquityCharts({ curve, caption = 'Equity after each closed trade' }: { curve: EquityPoint[]; caption?: string }) {
   return (
     <div className="space-y-5">
       <figure>
-        <figcaption className="text-xs font-medium text-text-secondary mb-2">Equity after each closed trade</figcaption>
+        <figcaption className="text-xs font-medium text-text-secondary mb-2">{caption}</figcaption>
         <ResponsiveContainer width="100%" height={200}>
           <LineChart data={curve} margin={margin} syncId="risk">
             <CartesianGrid stroke={GRID} strokeOpacity={0.5} vertical={false} />
@@ -58,7 +58,7 @@ export default function EquityCharts({ curve }: { curve: EquityPoint[] }) {
         <summary className="cursor-pointer text-text-secondary">Show as a table</summary>
         <table className="mt-2 w-full tabular-nums">
           <thead className="text-left text-text-secondary">
-            <tr><th className="py-1 font-medium">Closed</th><th className="font-medium">Equity</th><th className="font-medium">Drawdown</th></tr>
+            <tr><th className="py-1 font-medium">Date</th><th className="font-medium">Equity</th><th className="font-medium">Drawdown</th></tr>
           </thead>
           <tbody>
             {[...curve].reverse().slice(0, 100).map((p, i) => (

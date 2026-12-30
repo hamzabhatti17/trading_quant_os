@@ -18,6 +18,7 @@ import {
   Newspaper,
   Settings,
   ShieldCheck,
+  Sigma,
   ArrowLeftRight,
 } from 'lucide-react';
 import { useRole } from '@/hooks/use-role';
@@ -133,6 +134,7 @@ export default function DashboardLayout({
         { name: 'News', href: '/news', icon: Newspaper },
         { name: 'Backtesting', href: '/backtesting', icon: FlaskConical },
         { name: 'Analytics', href: '/analytics', icon: BarChart3 },
+        { name: 'Quant', href: '/quant', icon: Sigma },
         { name: 'Risk', href: '/risk', icon: ShieldCheck },
         { name: 'Testnet orders', href: '/orders', icon: ArrowLeftRight },
         { name: 'Data', href: '/data', icon: Database, orangeDot: hasMissingData },
@@ -152,6 +154,8 @@ export default function DashboardLayout({
         return 'Backtesting';
       case '/analytics':
         return 'Analytics';
+      case '/quant':
+        return 'Quant';
       case '/risk':
         return 'Risk';
       case '/orders':

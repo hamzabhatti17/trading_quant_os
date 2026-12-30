@@ -8,6 +8,7 @@ import { engineFetch } from '../utils/quant-engine';
 
 import { audit } from './audit.service';
 import { executor } from './exchange/executor';
+import { portfolioProblem } from './portfolio/portfolio.service';
 import { RiskService } from './risk/risk.service';
 import { telegram } from './telegram.service';
 
@@ -65,6 +66,7 @@ async function readEngine(): Promise<EngineStatus['status'] | null> {
 
 async function checkServices(): Promise<void> {
   await report('Binance testnet', executor.health());
+  await report('Quant portfolio', await portfolioProblem());
 
   const engine = await readEngine();
   await report('Quant engine', engine ? null : 'not answering');
