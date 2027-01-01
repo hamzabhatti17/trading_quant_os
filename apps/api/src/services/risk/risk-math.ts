@@ -1,4 +1,4 @@
-import type { EquityPoint, GateCheck, RiskDecision, RiskLimits } from '@quant-os/shared-types';
+import { isTradablePair, type EquityPoint, type GateCheck, type RiskDecision, type RiskLimits } from '@quant-os/shared-types';
 
 /**
  * The arithmetic of the risk engine: no database, no clock, so it can be tested
@@ -19,6 +19,7 @@ export const DEFAULT_LIMITS: RiskLimits = {
   max_price_age_seconds: 120,
   max_entry_drift_r: 0.25,
   max_spread_pct: 0.05,
+  max_mark_gap_pct: 1,
   news_blackout: true,
 };
 
@@ -171,6 +172,8 @@ export interface MarketState {
   price: { value: number; late_seconds: number } | null;
   /** Null when this pair's order book is not recorded; `pct` null when the record is out of date. */
   spread: { pct: number | null } | null;
+  /** Null when this pair has no recorded futures data; `price` null when the record is out of date. */
+  mark: { price: number | null } | null;
   news: { safe: boolean; verdict: string } | null;
 }
 
@@ -194,6 +197,9 @@ export function decide(input: GateInput): RiskDecision {
     checks.push({ key, label, passed, value, limit });
   };
 
+  const tradable = isTradablePair(candidate.pair);
+  check('universe', 'Crypto pair', tradable,
+    tradable ? candidate.pair : `${candidate.pair} is not traded`, 'a crypto pair of the system');
   check('kill_switch', 'Kill switch', !input.halt.halted, input.halt.halted ? input.halt.reason ?? 'on' : 'off', 'off');
   check('strategy', 'Strategy', !input.strategy.paused, input.strategy.paused ? input.strategy.reason ?? 'paused' : 'running', 'running');
 
@@ -229,6 +235,14 @@ export function decide(input: GateInput): RiskDecision {
   check('spread', 'Spread', spread === null || (spread.pct !== null && spread.pct <= limits.max_spread_pct),
     spread === null ? 'not recorded for this pair' : spread.pct === null ? 'order book is out of date' : pct(spread.pct, 4),
     `at most ${limits.max_spread_pct}%`);
+  const mark = market.mark;
+  const gap = mark?.price && price ? (Math.abs(price.value - mark.price) / mark.price) * 100 : null;
+  // Without a recent price the price check already blocks; this one does not count it twice.
+  check('mark_gap', 'Price against futures mark',
+    mark === null || price === null || (gap !== null && gap <= limits.max_mark_gap_pct),
+    mark === null ? 'not recorded for this pair' : mark.price === null ? 'futures feed is out of date'
+      : gap === null ? 'no recent price' : pct(gap, 2),
+    `at most ${limits.max_mark_gap_pct}%`);
   check('news', 'News', !limits.news_blackout || market.news === null || market.news.safe,
     market.news === null ? 'not known' : market.news.safe ? 'no high-impact event' : market.news.verdict,
     limits.news_blackout ? 'no high-impact event' : 'not enforced');

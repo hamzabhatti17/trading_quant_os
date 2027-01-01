@@ -257,6 +257,11 @@ export default function SystemHealthPage() {
   // Rows are saved every few seconds, so an older one means recording stopped.
   const orderFlowSaving =
     !!orderFlow?.last_saved && now.getTime() - Date.parse(orderFlow.last_saved) < 60_000;
+  const futures = paperData?.derivatives ?? null;
+  // Minute rows are written a few seconds after their minute ends.
+  const futuresSaving =
+    !!futures?.last_saved && now.getTime() - Date.parse(futures.last_saved) < 150_000;
+  const futuresStale = futures?.stale_pairs ?? [];
   const engineDbOk = !!engine.data?.db && !!engine.data?.redis;
 
   // Aggregate queue totals
@@ -469,6 +474,27 @@ export default function SystemHealthPage() {
                         : !orderFlowSaving
                           ? 'not saving'
                           : `${orderFlow.books_live ?? 0}/${orderFlow.pairs?.length ?? 0} order books`
+              }
+            />
+            <ServiceRow
+              icon={<Activity className="w-4 h-4" />}
+              name="Futures Data Recorder"
+              description="Mark price, funding, open interest and liquidations. A stopped feed blocks new trades"
+              ok={!paper.isError && !!futures?.connected && futuresSaving && futuresStale.length === 0}
+              detail={
+                paper.isLoading
+                  ? '…'
+                  : !futures || paper.isError
+                    ? 'no recorder'
+                    : !futures.enabled
+                      ? 'switched off'
+                      : !futures.connected
+                        ? 'reconnecting'
+                        : futuresStale.length > 0
+                          ? `stale: ${futuresStale.join(', ')}`
+                          : !futuresSaving
+                            ? 'not saving'
+                            : `${futures.live ?? 0}/${futures.pairs?.length ?? 0} pairs · ${futures.liquidations_seen ?? 0} liquidations`
               }
             />
             <ServiceRow

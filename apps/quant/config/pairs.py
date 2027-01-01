@@ -85,6 +85,14 @@ ALL_GOLD    = get_pairs_by_asset(AssetClass.GOLD)
 ALL_STOCKS  = get_pairs_by_asset(AssetClass.STOCK)
 ALL_PAIRS   = list(PAIRS.keys())
 
+#: The only pairs that may get signals and orders. Other pairs keep their data and charts.
+#: Must equal CRYPTO_PAIRS in packages/shared-types/src/universe.ts (checked by a test).
+TRADABLE_PAIRS = tuple(ALL_CRYPTO)
+
+
+def is_tradable(pair: str) -> bool:
+    return pair in TRADABLE_PAIRS
+
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d", "1w"]   # all timeframes to sync
 DEFAULT_YEARS_BACK = 10            # target history depth
 

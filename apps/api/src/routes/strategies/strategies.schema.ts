@@ -1,4 +1,4 @@
-import { StrategyStatus, AssetClass } from '@quant-os/shared-types';
+import { StrategyStatus, AssetClass, CRYPTO_PAIRS, isTradablePair } from '@quant-os/shared-types';
 import { z } from 'zod';
 
 export const CreateStrategyBody = z.object({
@@ -7,7 +7,9 @@ export const CreateStrategyBody = z.object({
   status: z.nativeEnum(StrategyStatus).optional(),
   rules_json: z.record(z.unknown()),
   asset_classes: z.array(z.nativeEnum(AssetClass)),
-  supported_pairs: z.array(z.string()),
+  supported_pairs: z.array(z.string().refine(isTradablePair, {
+    message: `Only crypto pairs can be traded: ${CRYPTO_PAIRS.join(', ')}`,
+  })),
   sessions: z.array(z.string()).optional().nullable(),
   min_rr_to_generate: z.number().positive(),
   preferred_rr: z.number().positive(),

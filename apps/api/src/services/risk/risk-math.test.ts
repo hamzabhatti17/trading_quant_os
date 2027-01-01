@@ -19,7 +19,7 @@ const input = (over: Partial<GateInput> = {}): GateInput => ({
   strategy: { paused: false, reason: null },
   account: flat,
   open: [],
-  market: { price: { value: 100, late_seconds: -30 }, spread: { pct: 0.01 }, news: { safe: true, verdict: '' } },
+  market: { price: { value: 100, late_seconds: -30 }, spread: { pct: 0.01 }, mark: null, news: { safe: true, verdict: '' } },
   ...over,
 });
 const failed = (over: Partial<GateInput>): string[] => {
@@ -29,6 +29,32 @@ const failed = (over: Partial<GateInput>): string[] => {
   return keys;
 };
 const market = (over: Partial<GateInput['market']>) => ({ market: { ...input().market, ...over } });
+
+describe('futures mark price', () => {
+  it('passes a small gap and pairs without futures data', () => {
+    assert.deepEqual(failed(market({ mark: { price: 100.9 } })), []);
+    assert.deepEqual(failed(market({ mark: null })), []);
+  });
+
+  it('blocks a flash wick and a stopped futures feed', () => {
+    assert.deepEqual(failed(market({ mark: { price: 102 } })), ['mark_gap']);
+    assert.deepEqual(failed(market({ mark: { price: null } })), ['mark_gap']);
+  });
+});
+
+describe('universe', () => {
+  it('lets every crypto pair of the system through', () => {
+    for (const pair of ['BTCUSDT', 'DOGEUSDT', 'PAXGUSDT']) {
+      assert.deepEqual(failed({ candidate: { ...input().candidate, pair } }), []);
+    }
+  });
+
+  it('refuses forex, gold, stocks and unknown coins', () => {
+    for (const [pair, asset_class] of [['EURUSD', 'forex'], ['XAUUSD', 'gold'], ['SPY', 'stock'], ['PEPEUSDT', 'crypto']] as const) {
+      assert.deepEqual(failed({ candidate: { ...input().candidate, pair, asset_class } }), ['universe']);
+    }
+  });
+});
 
 describe('account state', () => {
   it('starts the week on Monday, also when today is Sunday', () => {

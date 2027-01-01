@@ -25,6 +25,8 @@ export interface RiskLimits {
   /** How far price may have moved from the entry, as a fraction of the stop distance. */
   max_entry_drift_r: number;
   max_spread_pct: number;
+  /** How far the price may be from the futures mark price (a flash wick or a broken feed), in %. */
+  max_mark_gap_pct: number;
   /** No new trades around a high-impact release or headline. */
   news_blackout: boolean;
 }

@@ -16,6 +16,7 @@ from apps.quant.scheduler.jobs import (
 from apps.quant.scheduler.watchdog import watch_api
 from apps.quant.data.binance_stream import binance_stream
 from apps.quant.data.order_flow_stream import order_flow_stream
+from apps.quant.data.derivatives_stream import derivatives_stream
 from apps.quant.api.routes import health, backtest, scanner, market_data
 from apps.quant.api.routes.paper_trading import manager as paper_trading_manager
 from apps.quant.engines.forward.auto_start import start_when_api_answers
@@ -44,6 +45,9 @@ async def lifespan(app: FastAPI):
     # Order book and trades -> order_flow_1s / order_flow_1m.
     await order_flow_stream.start()
 
+    # Futures: mark price, funding, open interest, liquidations -> derivatives_1m and friends.
+    await derivatives_stream.start()
+
     # Auto-start paper trading for ForwardTesting/Active strategies.
     # Use the route module's singleton so /status and /trades endpoints
     # see the same running traders that the lifespan creates.
@@ -68,6 +72,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.exception(f"Error stopping paper traders on shutdown: {exc}")
 
+    await derivatives_stream.stop()
     await order_flow_stream.stop()
     await binance_stream.stop()
     scheduler.shutdown()

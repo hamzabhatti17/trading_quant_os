@@ -32,6 +32,18 @@ export interface OrderFlowStatus {
   last_saved?: string | null;
 }
 
+/** The futures recorder: mark price, funding, open interest and liquidations. */
+export interface DerivativesStatus {
+  enabled?: boolean;
+  connected?: boolean;
+  pairs?: string[];
+  not_listed?: string[];
+  live?: number;
+  stale_pairs?: string[];
+  liquidations_seen?: number;
+  last_saved?: string | null;
+}
+
 export interface OpenPaperTrade {
   pair: string;
   direction: 'long' | 'short';
@@ -57,6 +69,7 @@ export interface PaperTradingStatus {
   running: boolean;
   feed: LiveFeedStatus | null;
   orderFlow: OrderFlowStatus | null;
+  derivatives: DerivativesStatus | null;
 }
 
 interface RawPaperTradingStatus {
@@ -65,6 +78,7 @@ interface RawPaperTradingStatus {
     binance?: PaperTraderRunning & { stream?: LiveFeedStatus };
     oanda?: PaperTraderRunning;
     order_flow?: OrderFlowStatus;
+    derivatives?: DerivativesStatus;
   };
   open_trades?: OpenPaperTrade[];
 }
@@ -80,6 +94,7 @@ async function fetchPaperTradingStatus(): Promise<PaperTradingStatus> {
     running: Boolean(json.status?.running ?? (binance.running || oanda.running)),
     feed: json.status?.binance?.stream ?? null,
     orderFlow: json.status?.order_flow ?? null,
+    derivatives: json.status?.derivatives ?? null,
   };
 }
 

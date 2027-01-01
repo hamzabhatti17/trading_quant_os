@@ -13,6 +13,7 @@ from apps.quant.strategies.live_eval import (
 from apps.quant.strategies.rule_engine import evaluate_rules, SignalCandidate
 import apps.quant.strategies.rule_engine as rule_engine
 from apps.quant.strategies.rules.session_filter import is_session_active
+from apps.quant.config.pairs import is_tradable
 from apps.quant.data.storage import get_latest_ohlcv
 from apps.quant.utils.api_client import RiskBlocked, get_strategies, post_signal
 from apps.quant.utils.logger import get_logger
@@ -61,6 +62,9 @@ async def scan_strategy(strategy: Dict[str, Any]) -> List[Any]:
     rules = parse_rules(rules_json)
 
     for pair in supported_pairs:
+        if not is_tradable(pair):
+            logger.warning(f"Skipping pair {pair}: only crypto pairs may get signals")
+            continue
         if rules is not None:
             signal_tf = tf_value(rules.timeframes.signal_tf)
             df_map = await load_df_map(pair, rules)
