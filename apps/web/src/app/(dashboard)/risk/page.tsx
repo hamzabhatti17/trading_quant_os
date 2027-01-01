@@ -55,6 +55,7 @@ const FIELDS: Array<{ key: Exclude<keyof RiskLimits, 'news_blackout'>; label: st
   { key: 'max_price_age_seconds', label: 'Price delay', unit: 's', help: 'Older prices block new trades' },
   { key: 'max_entry_drift_r', label: 'Price moved from entry', unit: 'R', help: 'Fraction of the stop distance' },
   { key: 'max_spread_pct', label: 'Spread', unit: '%', help: 'Checked where the order book is recorded' },
+  { key: 'max_mark_gap_pct', label: 'Gap to futures mark', unit: '%', help: 'Blocks flash wicks; a stopped futures feed blocks too' },
 ];
 
 function LimitsForm({ limits, canEdit }: { limits: RiskLimits; canEdit: boolean }) {

@@ -71,6 +71,13 @@
       "when": 1798591725385,
       "tag": "0009_portfolio_days",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798673800352,
+      "tag": "0010_derivatives",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,7 @@ from loguru import logger
 
 from apps.quant.data.binance_stream import binance_stream
 from apps.quant.data.order_flow_stream import order_flow_stream
+from apps.quant.data.derivatives_stream import derivatives_stream
 from apps.quant.engines.forward.mt5_trader import MT5PaperTrader, StreamPaperTrader
 from apps.quant.engines.forward.oanda_trader import OANDAPaperTrader
 from apps.quant.config.pairs import ALL_FOREX, PAIRS
@@ -100,6 +101,7 @@ class PaperTraderManager:
             "oanda":    oanda_status,
             "mt5":      mt5_status,
             "order_flow": order_flow_stream.get_status(),
+            "derivatives": derivatives_stream.get_status(),
         }
 
     async def get_all_open_trades(self) -> list[dict]:

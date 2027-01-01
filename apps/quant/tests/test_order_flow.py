@@ -169,6 +169,21 @@ class RecorderTest(unittest.TestCase):
         self.assertTrue(r.load_book(snapshot(last_id=105)))
 
 
+class PairsTest(unittest.TestCase):
+    def test_all_is_every_tradable_binance_pair(self):
+        pairs = ofs.recorded_pairs("all")
+        self.assertIn("DOGEUSDT", pairs)
+        self.assertIn("PAXGUSDT", pairs)
+        self.assertGreater(len(pairs), 3)
+
+    def test_list_keeps_only_tradable_pairs(self):
+        self.assertEqual(ofs.recorded_pairs(" BTCUSDT, EURUSD,XAUUSD ,ETHUSDT,NOPE"), ["BTCUSDT", "ETHUSDT"])
+
+    def test_waiting_rows_grow_with_the_pairs(self):
+        with mock.patch.dict("os.environ", {"ORDER_FLOW_PAIRS": "BTCUSDT,ETHUSDT,DOGEUSDT"}):
+            self.assertEqual(OrderFlowStream()._rows.maxlen, ofs.MAX_WAITING_SECONDS * 3)
+
+
 class SavingTest(unittest.TestCase):
     def stream(self) -> OrderFlowStream:
         s = OrderFlowStream()

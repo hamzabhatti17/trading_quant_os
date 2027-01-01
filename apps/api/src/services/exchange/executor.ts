@@ -1,4 +1,4 @@
-import type { ExchangeOverview, ExchangeTrade } from '@quant-os/shared-types';
+import { CRYPTO_PAIRS, type ExchangeOverview, type ExchangeTrade } from '@quant-os/shared-types';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '../../db/client';
@@ -23,7 +23,8 @@ import { orderId, planEntry, toUnit } from './order-math';
  * A restart or a lost answer at any point is picked up by the next pass.
  */
 
-export const PAIRS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
+/** Every tradable pair; one the testnet does not list is refused when its rules are looked up. */
+export const PAIRS: string[] = [...CRYPTO_PAIRS];
 const PASS_MS = 5_000;
 /** Without open trades, only look at the account this often. */
 const IDLE_MS = 60_000;

@@ -8,6 +8,7 @@ from datetime import datetime, timezone, timedelta
 from apps.quant.data.sync_orchestrator import sync_all
 from apps.quant.data import coverage as coverage_cache
 from apps.quant.data.order_flow_stream import order_flow_stream
+from apps.quant.data.derivatives_stream import derivatives_stream
 from apps.quant.data.storage import get_ohlcv
 from apps.quant.config.pairs import PAIRS, ALL_PAIRS, TIMEFRAMES
 from apps.quant.strategies.live_eval import TIMEFRAME_DELTA
@@ -165,6 +166,15 @@ async def get_ohlcv_data(
         for idx, row in df.iterrows()
     ]
     return {"symbol": symbol, "timeframe": timeframe, "candles": candles, "count": len(candles)}
+
+
+@router.get("/derivatives/{symbol}")
+async def get_derivatives(symbol: str):
+    """Newest mark price, funding and open interest of a pair with a USDT perpetual."""
+    latest = derivatives_stream.latest(symbol)
+    if latest is None:
+        raise HTTPException(status_code=404, detail=f"No futures data is recorded for {symbol}")
+    return latest
 
 
 @router.get("/order-book/{symbol}")

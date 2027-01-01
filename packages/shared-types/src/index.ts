@@ -10,3 +10,4 @@ export * from './gate.types';
 export * from './risk.types';
 export * from './exchange.types';
 export * from './portfolio.types';
+export * from './universe';

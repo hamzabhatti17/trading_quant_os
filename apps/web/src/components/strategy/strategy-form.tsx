@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { Resolver, SubmitHandler, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AssetClass, Strategy } from '@quant-os/shared-types';
+import { AssetClass, CRYPTO_PAIRS, Strategy } from '@quant-os/shared-types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,11 +13,12 @@ import { toast } from 'sonner';
 import { Info, Save, Plus, ShieldAlert, Cpu } from 'lucide-react';
 import { patch, post } from '@/lib/api';
 
+// Only crypto pairs can be traded; the API refuses any other.
 const PAIRS_BY_CLASS: Record<AssetClass, string[]> = {
-  [AssetClass.crypto]: ['BTCUSDT', 'PAXGUSDT', 'ETHUSDT', 'SOLUSDT'],
-  [AssetClass.forex]: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD'],
-  [AssetClass.gold]: ['XAUUSD'],
-  [AssetClass.stock]: ['NASDAQ', 'SP500', 'DAX', 'FTSE100'],
+  [AssetClass.crypto]: [...CRYPTO_PAIRS],
+  [AssetClass.forex]: [],
+  [AssetClass.gold]: [],
+  [AssetClass.stock]: [],
 };
 
 const DEFAULT_RULES = {

@@ -35,6 +35,8 @@ const BOOKS: RiskBook[] = ['paper', 'live'];
 const GATE_LOCK = 7_205_001;
 /** An order book row older than this is not the current market. */
 const BOOK_MAX_AGE_S = 15;
+/** Futures rows arrive once a minute; older than this the futures feed has stopped. */
+const MARK_MAX_AGE_S = 180;
 
 const positive = (max: number) => z.number().positive().max(max);
 export const RiskLimitsBody = z.object({
@@ -50,6 +52,7 @@ export const RiskLimitsBody = z.object({
   max_price_age_seconds: z.number().int().min(10).max(3600),
   max_entry_drift_r: positive(1),
   max_spread_pct: positive(5),
+  max_mark_gap_pct: positive(20),
   news_blackout: z.boolean(),
 });
 
@@ -124,6 +127,18 @@ export class RiskService {
     return { pct: fresh ? Number(row.spread_pct) * 100 : null };
   }
 
+  /** Newest futures mark price; a minute row is known at its end, and the engine writes it a few seconds later. */
+  private async mark(pair: string): Promise<MarketState['mark']> {
+    const result = await this.conn.execute<{ mark_price: number; age: string }>(sql`
+      SELECT mark_price, EXTRACT(EPOCH FROM now() - (time + interval '1 minute')) AS age
+      FROM derivatives_1m
+      WHERE pair = ${pair} AND mark_seconds > 0 AND time > now() - interval '1 day'
+      ORDER BY time DESC LIMIT 1`);
+    const row = result.rows[0];
+    if (!row) return null;
+    return { price: Number(row.age) <= MARK_MAX_AGE_S ? Number(row.mark_price) : null };
+  }
+
   /** Trades that were approved or entered and have no result yet. */
   private async openTrades(book: RiskBook, limits: RiskLimits, exceptId?: string): Promise<OpenRow[]> {
     const rows = await this.conn
@@ -180,6 +195,7 @@ export class RiskService {
       market: {
         price: await this.latestPrice(candidate.pair),
         spread: await this.spread(candidate.pair),
+        mark: await this.mark(candidate.pair),
         news: news && { safe: news.safe, verdict: news.verdict },
       },
     });

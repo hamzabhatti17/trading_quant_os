@@ -159,6 +159,45 @@ trading cannot: rejected orders, partial fills, slippage, lost answers. The addr
 
 Many coins at once, sized by risk: rules, backtest, gates and paper trading are in [QUANT_PORTFOLIO.md](QUANT_PORTFOLIO.md).
 
+## Safety plan (from `quant-os-crypto-safety-checks.md`)
+
+Applies to every crypto pair of the system, not only BTC, ETH and SOL.
+
+| Phase | Content | Status |
+|---|---|---|
+| A | Scope lock and data integrity | Done (below) |
+| B | Risk engine extensions: per-coin caps, cost-to-target gate, intraday hold limit, trade count caps, latency | Open |
+| C | Dashboard security: login lockout, roles on every route, session revoke, idle timeout | Open (two-step login exists) |
+| D | Liquidity heatmap tab, animated order book and order flow tab, AI tab shell | Open; waits for the reference site |
+| E | AI providers panel (OpenRouter, xAI), layer checkboxes, skills, Grok X sentiment | Open; Grok pricing to check first |
+| F | Testnet hardening: weight budget, time sync, dead-man switch | Open (testnet orders exist) |
+| G | MT5 demo safety | Open |
+| H | Live promotion: canary size, automatic demotion on drift | Open |
+
+**Phase A (done).**
+
+- One list of tradable pairs: every crypto pair in `apps/quant/config/pairs.py`, kept equal to `CRYPTO_PAIRS` in
+  `packages/shared-types/src/universe.ts` by a test. Strategies cannot be saved with other pairs, the scanner skips
+  them, the risk gate refuses them (`universe` check) and the testnet copies trades of any of them.
+  Forex, gold and stocks keep their data and charts.
+- The order book recorder covers every tradable pair (`ORDER_FLOW_PAIRS=all`). Snapshots load two at a time to stay
+  within Binance's request weight. Expect about 5 to 6 GB for 30 days of second rows; `ORDER_FLOW_KEEP_DAYS` sets it.
+  A lost update still reloads the book (update ids are checked on every message).
+- Futures recorder (`apps/quant/data/derivatives_stream.py`) for every pair with a USDT perpetual:
+  - `derivatives_1m`: mark and index price, coming funding rate, open interest, and liquidations added up per minute.
+    A row is known at the end of its minute; `derivatives_store.load_minutes` indexes rows by that moment, so a
+    backtest reading up to the signal time cannot look ahead.
+  - `funding_rates`: every settled payment since 2019, then checked every hour.
+  - `liquidations`: each forced close. Binance sends at most one per coin per second, so totals are a floor.
+  - Open interest is read every minute; its last 29 days are filled in at start (Binance keeps no more).
+  - Binance futures streams now live under `wss://fstream.binance.com/market`; the old address connects but stays silent.
+- New gate check `mark_gap`: the price may be at most `max_mark_gap_pct` (default 1 %) from the futures mark price.
+  Catches flash wicks. When the futures feed has sent nothing for 3 minutes, pairs it records are blocked. Pairs
+  without futures data pass.
+- The System page shows the futures recorder: pairs live, stale pairs, liquidations seen.
+
+Not in Phase A: funding, open interest and liquidation rules for strategies, and the liquidation heatmap (Phase D).
+
 ## Real money (separate decision)
 
 Only after a strategy has held up in paper trading and on the testnet. Still missing for it: a real-money adapter with

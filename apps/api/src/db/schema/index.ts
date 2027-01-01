@@ -12,6 +12,7 @@ export * from './sessions';
 export * from './backtest-runs';
 export * from './order-flow';
 export * from './risk';
+export * from './derivatives';
 
 import { aiInsights } from './ai-insights';
 import { pushDevices } from './devices';

@@ -10,7 +10,7 @@ A second in which we were not connected gets no row: nothing is ever made up.
 
 Env:
   ORDER_FLOW_ENABLED     true | false     (default true)
-  ORDER_FLOW_PAIRS       comma list       (default BTCUSDT,ETHUSDT,SOLUSDT)
+  ORDER_FLOW_PAIRS       all | comma list (default all: every tradable crypto pair)
   ORDER_FLOW_KEEP_DAYS   days of 1-second rows to keep (default 30; minutes are kept)
   BINANCE_WS_BASE, BINANCE_REST_BASE      as in binance_stream.py
 """
@@ -28,7 +28,7 @@ import httpx
 import websockets
 from loguru import logger
 
-from apps.quant.config.pairs import PAIRS, DataSource
+from apps.quant.config.pairs import PAIRS, TRADABLE_PAIRS, DataSource, is_tradable
 from apps.quant.data import order_flow_store as store
 from apps.quant.data.binance_stream import RECONNECT_DELAYS, _env_flag
 from apps.quant.data.order_book import BookSummary, OrderBook
@@ -39,13 +39,20 @@ MAX_JUMP_SECONDS = 10       # a longer silence is an outage, not a quiet market
 BOOK_VALID_SECONDS = 3      # the book updates every second; older than this it is unknown
 SILENCE_SECONDS = 20
 SAVE_EVERY = 5
-MAX_WAITING_ROWS = 20_000   # about two hours for three pairs while the database is down
+MAX_WAITING_SECONDS = 7_200  # rows kept per pair while the database is down: two hours
+SNAPSHOTS_AT_ONCE = 2       # a 5000-level snapshot weighs 250 of the 6000 a minute Binance allows
 RELOAD_PAUSE = 5
 RATE_LIMIT_PAUSE = 60
 FLOW_SECONDS = 60
 MINUTE = timedelta(minutes=1)
 
 _NO_BOOK = dict.fromkeys(store.BOOK_COLUMNS)
+
+
+def recorded_pairs(wanted: str) -> list[str]:
+    """`all`, or the listed pairs, kept to tradable pairs that come from Binance."""
+    names = TRADABLE_PAIRS if wanted.strip().lower() == "all" else [p.strip() for p in wanted.split(",")]
+    return [p for p in names if is_tradable(p) and PAIRS[p].data_source == DataSource.BINANCE]
 
 
 def _utc(seconds: int) -> datetime:
@@ -142,11 +149,7 @@ class PairRecorder:
 class OrderFlowStream:
     def __init__(self) -> None:
         self.enabled = _env_flag("ORDER_FLOW_ENABLED", True)
-        wanted = os.getenv("ORDER_FLOW_PAIRS", "BTCUSDT,ETHUSDT,SOLUSDT").split(",")
-        self.pairs = [
-            p.strip() for p in wanted
-            if p.strip() in PAIRS and PAIRS[p.strip()].data_source == DataSource.BINANCE
-        ]
+        self.pairs = recorded_pairs(os.getenv("ORDER_FLOW_PAIRS", "all"))
         self.keep = timedelta(days=max(1, int(os.getenv("ORDER_FLOW_KEEP_DAYS", "30"))))
         self.ws_base = os.getenv("BINANCE_WS_BASE", "wss://stream.binance.com:9443").rstrip("/")
         self.rest_base = os.getenv("BINANCE_REST_BASE", "https://api.binance.com").rstrip("/")
@@ -161,7 +164,9 @@ class OrderFlowStream:
         self._reconnects = 0
         self._reloads = 0
         self._saved = 0
-        self._rows: deque[dict] = deque(maxlen=MAX_WAITING_ROWS)
+        self._max_rows = MAX_WAITING_SECONDS * max(1, len(self.pairs))
+        self._rows: deque[dict] = deque(maxlen=self._max_rows)
+        self._snapshots = asyncio.Semaphore(SNAPSHOTS_AT_ONCE)
         self._last_saved: datetime | None = None
         self._rolled_until: datetime | None = None
 
@@ -254,9 +259,10 @@ class OrderFlowStream:
                     # Updates must already be arriving before the snapshot is taken.
                     while not recorder.waiting:
                         await asyncio.sleep(0.1)
-                    resp = await client.get(
-                        "/api/v3/depth", params={"symbol": symbol, "limit": SNAPSHOT_LEVELS}
-                    )
+                    async with self._snapshots:
+                        resp = await client.get(
+                            "/api/v3/depth", params={"symbol": symbol, "limit": SNAPSHOT_LEVELS}
+                        )
                     if resp.status_code in (418, 429):
                         pause = max(RATE_LIMIT_PAUSE, int(resp.headers.get("retry-after", 0)))
                     resp.raise_for_status()
@@ -317,7 +323,7 @@ class OrderFlowStream:
         # Rows can have been added, and the oldest pushed out, while saving.
         saved = {(r["pair"], r["time"]) for r in batch}
         self._rows = deque(
-            (r for r in self._rows if (r["pair"], r["time"]) not in saved), maxlen=MAX_WAITING_ROWS
+            (r for r in self._rows if (r["pair"], r["time"]) not in saved), maxlen=self._max_rows
         )
         self._saved += len(batch)
         self._last_saved = max(r["time"] for r in batch)
